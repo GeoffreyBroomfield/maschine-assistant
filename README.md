@@ -5,7 +5,7 @@ A desktop companion for Native Instruments **Maschine+**. It talks to the unit's
 whole sample library, building kits and patterns without the rotary maze, and arranging scenes on
 a draggable timeline — with a one-click **Send to Maschine** back over USB.
 
-Electron (macOS today), ad-hoc signed, installed as `~/Applications/Maschine Assistant.app`.
+Electron (macOS; plus a Windows build target), ad-hoc signed, installed as `~/Applications/Maschine Assistant.app` — and on Noctis as `dist/win-unpacked/Maschine Assistant.exe` with Desktop and Start Menu shortcuts.
 
 ![Kit workspace](app-theme.png)
 
@@ -29,6 +29,7 @@ Electron (macOS today), ad-hoc signed, installed as `~/Applications/Maschine Ass
 - **Wi-Fi fallback:** `http://maschine-plus.local:3019/mcp`. The unit's radio is 2.4 GHz
   802.11n (150 Mbit/s PHY); measured 29–51 Mbit/s and 9–16 ms ping. The app falls back
   automatically on every Recheck; USB wins again when it's back.
+- Windows has no mDNS for the `.local` name, so the probe also tries the Wi-Fi IP (`192.168.1.102`) after the name; Noctis reaches the unit that way.
 - `--mcp=<url>` / `MASCHINE_MCP` pins an endpoint. Picking one in the header dropdown pins it
   for the session.
 - The server has **no auth** — keep it on a trusted network / turn it off when done.
@@ -96,5 +97,5 @@ docs/          ARCHITECTURE, MCP, ARRANGER, SKIN
 - No USB audio: the gadget exposes network + MIDI only. Samples get in by file (Send / drag) or
   line-in.
 - Real-time follow is visual only: MCP has ~20 ms control tick and is strictly sequential.
-- Windows/Linux builds untested (electron-builder target is mac).
+- Windows: `npm run dist:win` produces `dist/win-unpacked`; built on Noctis with shortcuts. It wasn't launched in an interactive desktop during the SSH build, so first desktop launch is unverified. Linux untested.
 - No in-app settings dialog yet; endpoint via flag/env/selector and favourites in userData.
