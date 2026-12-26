@@ -1,0 +1,36 @@
+{
+  "name": "maschine-assistant",
+  "version": "0.1.0",
+  "description": "Piano roll, sample browser and synth panel for Maschine+ over its MCP server",
+  "main": "main.js",
+  "private": true,
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --mac --dir"
+  },
+  "build": {
+    "appId": "local.maschine.assistant",
+    "productName": "Maschine Assistant",
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "chords.json",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "mac": {
+      "target": [
+        "dir"
+      ],
+      "category": "public.app-category.music"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}

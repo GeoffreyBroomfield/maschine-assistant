@@ -1,0 +1,100 @@
+# Maschine Assistant
+
+A desktop companion for Native Instruments **Maschine+**. It talks to the unit's MCP server
+(`http://<unit>:3019/mcp`) and gives you the things the box's own UI makes slow: browsing the
+whole sample library, building kits and patterns without the rotary maze, and arranging scenes on
+a draggable timeline — with a one-click **Send to Maschine** back over USB.
+
+Electron (macOS today), ad-hoc signed, installed as `~/Applications/Maschine Assistant.app`.
+
+![Kit workspace](app-theme.png)
+
+## Tabs
+
+| Tab | What it does |
+|---|---|
+| **Arranger** | Maschine Timeline: scenes (one pattern per group) on the left, sections on the right. Drag scenes onto the timeline, drag sections to reorder, drag a section edge to resize. **Follow** polls `get_transport` at ~20 Hz and interpolates the playhead between polls. |
+| **Kit** | Three columns — sample browser (This Mac / Maschine+), a 4×4 pad grid, pad settings. Drag audio onto pads, audition with WebAudio, save/load `.kit` recipes, and **Send to Maschine**: uploads samples over SSH, rescans, creates the group, loads each pad, applies level/pan/tune/polyphony/envelope, saves the `.mxgrp`. |
+| **Piano Roll** | FL-style canvas roll for the focused group/pattern: draw, move, resize, marquee, undo/redo, velocity lane, scale lock, chord stamp + draggable palette (linked chord blocks). **Commit → new pattern**. |
+| **Synth** | Reads the focused sound's plug-in parameter pages (`get_parameters`) and writes knobs with `set_parameters`. Optional follow. |
+| **Tools** | Every MCP tool with its input schema and a raw JSON call box. The escape hatch. |
+
+![Arranger](arranger-demo.png)
+![Piano Roll](roll-demo.png)
+
+## Connection
+
+- **USB is preferred.** The unit exposes a network gadget on `192.168.99.1` (`usb1`); the app
+  defaults to `http://192.168.99.1:3019/mcp`. Measured ~340 Mbit/s, ~0.8 ms ping, 0.06 ms jitter.
+- **Wi-Fi fallback:** `http://maschine-plus.local:3019/mcp`. The unit's radio is 2.4 GHz
+  802.11n (150 Mbit/s PHY); measured 29–51 Mbit/s and 9–16 ms ping. The app falls back
+  automatically on every Recheck; USB wins again when it's back.
+- `--mcp=<url>` / `MASCHINE_MCP` pins an endpoint. Picking one in the header dropdown pins it
+  for the session.
+- The server has **no auth** — keep it on a trusted network / turn it off when done.
+- **Send to Maschine** also needs key auth on the unit: `ssh-copy-id root@<unit>` (the app runs
+  `ssh` → `cat >` to upload).
+
+## Install / run
+
+```sh
+open "$HOME/Applications/Maschine Assistant.app"     # installed copy
+
+# from source
+npm install
+env -u ELECTRON_RUN_AS_NODE npx electron .            # Electron sets ELECTRON_RUN_AS_NODE in some shells
+env -u ELECTRON_RUN_AS_NODE npx electron . --demo --screenshot=/tmp/shot.png
+```
+
+Flags: `--mcp=<url>`, `--demo`, `--width=`, `--height=`, `--screenshot=<png>`.
+Environment: `MASCHINE_MCP=<url>`.
+
+Browser dev fallback (no Electron, no local-disk or drag features):
+
+```sh
+python3 server.py                 # http://127.0.0.1:8791
+python3 server.py --mcp http://192.168.99.1:3019/mcp
+```
+
+### Build
+
+```sh
+CSC_IDENTITY_AUTO_DISCOVERY=false env -u ELECTRON_RUN_AS_NODE npx electron-builder --mac dir
+codesign --force --deep --sign - "dist/mac-arm64/Maschine Assistant.app"
+ditto "dist/mac-arm64/Maschine Assistant.app" "$HOME/Applications/Maschine Assistant.app"
+```
+
+Codesign auto-discovery fails here (two Apple Development identities share a name); ad-hoc
+signing is enough for local use, so macOS may re-ask on first launch after a rebuild.
+
+## Repo layout
+
+```
+main.js        Electron main — MCP client (fetch), IPC, SSH upload, file dialogs, WebMIDI permission
+preload.js     contextBridge: window.maschine { call, health, tools, setUrl, listDir, favorites, uploadSample, ... }
+index.html     the whole UI (no framework): canvas piano roll, kit grid, arranger, synth panel, tools
+chords.json    24 keys × 19 qualities × 4 voicings from the user's @Chord Toolkit (m79 = m9 alias)
+server.py      browser dev fallback
+skin/          recolor.py for the Maschine+ Custom Resources skin (+ docs/SKIN.md)
+docs/          ARCHITECTURE, MCP, ARRANGER, SKIN
+```
+
+## Safety
+
+- The app edits the **open project** on the unit. Most edits are undo steps on the device, but
+  save your project before big runs (arranger builds, kit sends).
+- `Send to Maschine` writes to `User Content/<Kit>/` and `Maschine 2/Groups/<Kit>.mxgrp` on the
+  SD card, then creates a group in the open project — check the name before sending.
+- Manual changes made on the unit are picked up by Refresh / Recheck; the app holds no hidden
+  state beyond its local kits and favourites.
+
+## Known limits
+
+- Choke groups are not exposed by the MCP API — the Kit Maker's choke field is UI-only.
+- Clips (the per-group song layer) can be toggled and listed but not edited from the app; MCP
+  has no convert-to-clip or clip-content call. Do those on the unit.
+- No USB audio: the gadget exposes network + MIDI only. Samples get in by file (Send / drag) or
+  line-in.
+- Real-time follow is visual only: MCP has ~20 ms control tick and is strictly sequential.
+- Windows/Linux builds untested (electron-builder target is mac).
+- No in-app settings dialog yet; endpoint via flag/env/selector and favourites in userData.
