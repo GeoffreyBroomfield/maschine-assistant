@@ -13,7 +13,7 @@ Electron (macOS; plus a Windows build target), ad-hoc signed, installed as `~/Ap
 
 | Tab | What it does |
 |---|---|
-| **Arranger** | Maschine Timeline: scenes (one pattern per group) on the left, sections on the right. Drag scenes onto the timeline, drag sections to reorder, drag a section edge to resize. **Follow** polls `get_transport` at ~20 Hz and interpolates the playhead between polls. |
+| **Arranger** | Maschine Timeline: scenes (one pattern per group) on the left, sections on the right. Drag scenes onto the timeline, drag sections to reorder, drag a section edge to resize. **Follow** polls `get_transport` at ~20 Hz and interpolates the playhead between polls. A **Stems** panel on the right bounces each group as one stem or as one per playing Sound, for the whole section arrangement — see [docs/STEMS.md](docs/STEMS.md). |
 | **Kit** | Three columns — sample browser (This Mac / Maschine+), a 4×4 pad grid, pad settings. Drag audio onto pads, audition with WebAudio, save/load `.kit` recipes, and **Send to Maschine**: uploads samples over SSH, rescans, creates the group, loads each pad, applies level/pan/tune/polyphony/envelope, saves the `.mxgrp`. |
 | **Piano Roll** | FL-style canvas roll for the focused group/pattern: draw, move, resize, marquee, undo/redo, velocity lane, scale lock, chord stamp + draggable palette (linked chord blocks). **Commit → new pattern**. |
 | **Synth** | Reads the focused sound's plug-in parameter pages (`get_parameters`) and writes knobs with `set_parameters`. Optional follow. |
@@ -71,13 +71,13 @@ signing is enough for local use, so macOS may re-ask on first launch after a reb
 ## Repo layout
 
 ```
-main.js        Electron main — MCP client (fetch), IPC, SSH upload, file dialogs, WebMIDI permission
+main.js        Electron main — MCP client (fetch), IPC, SSH upload/download, WAV stem trimming, file dialogs, WebMIDI permission
 preload.js     contextBridge: window.maschine { call, health, tools, setUrl, listDir, favorites, uploadSample, ... }
 index.html     the whole UI (no framework): canvas piano roll, kit grid, arranger, synth panel, tools
 chords.json    24 keys × 19 qualities × 4 voicings from the user's @Chord Toolkit (m79 = m9 alias)
 server.py      browser dev fallback
 skin/          recolor.py for the Maschine+ Custom Resources skin (+ docs/SKIN.md)
-docs/          ARCHITECTURE, MCP, ARRANGER, SKIN
+docs/          ARCHITECTURE, MCP, ARRANGER, SKIN, STEMS
 lab/tap/       pass-through VST3 audio tap over the USB Ethernet link (see lab/tap/README.md)
 ```
 
@@ -95,6 +95,8 @@ lab/tap/       pass-through VST3 audio tap over the USB Ethernet link (see lab/t
 - Choke groups are not exposed by the MCP API — the Kit Maker's choke field is UI-only.
 - Clips (the per-group song layer) can be toggled and listed but not edited from the app; MCP
   has no convert-to-clip or clip-content call. Do those on the unit.
+- Bounce Stems follows the **section** arrangement (notes and MIDI in patterns), not the song
+  clips layer; it refuses while the clips layer is on. Use the unit's File → Export Audio for clips.
 - No USB audio: the gadget exposes network + MIDI only. Samples get in by file (Send / drag) or
   line-in.
 - Real-time follow is visual only: MCP has ~20 ms control tick and is strictly sequential.

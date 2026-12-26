@@ -78,6 +78,19 @@ The second layer, from the Maschine manual *Working with Patterns and Clips*:
   `edit_clip`, but MCP has **no convert-to-clip** and no clip-content editing — do that on the
   unit.
 
+## Bounce Stems
+
+The Stems panel (right side of the Arranger) renders the section arrangement to WAV stems
+without a DAW or a virtual audio device. Each group can be a **Group stem** (one file,
+post-group FX) or **Per sound** (one file per Sound that plays, before group FX). The macro
+flattens the sections into a song-length temporary pattern per group, calls MCP
+`export_audio`, downloads the WAVs over SSH and trims each to the arrangement length.
+
+It follows **sections and patterns** only: if the song clips layer is on it refuses, and clip
+arrangements should use the unit's File → Export Audio. Set the unit's export options to WAV,
+48 kHz, 32-bit float, Normalize off and Loop Optimize off first. Full details, limits and the
+test results are in [STEMS.md](STEMS.md).
+
 ## Hardware quick reference (from the manual)
 
 - Ideas vs Song: `SHIFT + IDEAS (Song)`; in Song view, button 1 = Ideas, button 2 = Song.

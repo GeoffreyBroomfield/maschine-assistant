@@ -150,10 +150,41 @@ Attack 5 ms, Hold 150 ms, Decay 200 ms, `MA App Parity.mxgrp` saved.
 ## USB gadget and interfaces (measured)
 
 - Unit `/sys/kernel/config/usb_gadget/g1/functions`: `ecm.usb0` (macOS network),
-  `rndis.usb0` (Windows network), `midi.usb0` (USB MIDI). **No UAC audio**, and the kernel has
-  no gadget-audio modules (`g_audio`/`uac2` absent).
+  `rndis.usb0` (Windows network), `midi.usb0` (USB MIDI). **No UAC audio function is configured.**
+  The kernel does have `usb_f_uac2.ko`, `g_audio.ko` and `u_audio.ko` under
+  `/lib/modules/5.15.189-rt87-yocto-preempt-rt/kernel/drivers/usb/gadget/` but does not load them;
+  adding a UAC2 function and routing the engine's output to it is an unverified path, not ruled out.
 - Mac: `en5 192.168.99.89/24` ↔ unit `usb1 192.168.99.1`; `usb0` 192.168.199.1 is not reachable
   from this Mac. Unit Wi-Fi is 2.4 GHz 802.11n at 150 Mbit/s PHY (radio on `wlp1s0`).
 - CoreMIDI: `MASCHINE Plus` source and destination. CoreAudio: **no** Maschine device.
 - Throughput (RAM-backed TCP, 200–300 MB): Wi-Fi 29–33 Mbit/s down / 41–51 up, ping 9–16 ms;
   USB 339–340 down / 310–311 up, ping 0.76 ms.
+
+
+## Export audio and arrangement playback (measured 2026-12-26)
+
+- `export_audio {directory, level:"group"|"sound", group_index, sound_index?}` renders the
+  **focused pattern** of the group or the sound. It ignores the section arrangement; use the
+  unit's own File → Export Audio for the arrangement's clip/song features.
+- File names include the group/sound and the pattern name:
+  `Group A1 - <pattern> - 120.wav` or `Test Kick - <pattern> - 120.wav`.
+- The format comes from the unit's audio export settings (not exposed in MCP). The test unit's
+  default was WAV, 48 kHz, 16-bit. 16-bit clips when the group peaks past 0 dBFS (one drum group
+  had 3,156 full-scale samples); 32-bit float is the setting to use for stems. Normalize acts
+  per exported file.
+- The exported file is **longer than the pattern**. A 4-bar (8 s) pattern gave a 10 s file; an
+  18 s song-length temp pattern gave 20–22 s depending on the group. The extra time contains a
+  loop restart, not silence. Trim at the arrangement length.
+- Section playback: a group absent from a scene is silent in that section; a pattern shorter
+  than its section loops (2-bar pattern in a 4-bar section played twice); a pattern longer than
+  its section is truncated at the section end (2-bar pattern in a 1-bar section did not reach
+  its second-bar kick). After the last section the playhead continues and the audio is silent.
+- `get_events` only takes `sound_id` / `sound_index`; despite the description mentioning
+  `pattern_index` / `clip_index`, extra arguments are rejected in 3.7.3. It reads the **focused
+  pattern** of the focused group.
+- `edit_pattern {action:"focus"}` is safe only when the pattern already belongs to the focused
+  scene (in the Timeline, the focused section's scene). Focusing a pattern from another scene
+  puts it in the focused scene. To read a pattern's events, focus a section that already uses
+  its scene, then focus the pattern.
+- `create_pattern` puts the new pattern in the focused scene (or the focused section's scene
+  in the Timeline), so the flatten macro creates a dedicated unreferenced scene first.

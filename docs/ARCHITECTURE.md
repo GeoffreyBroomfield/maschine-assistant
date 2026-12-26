@@ -59,6 +59,10 @@ MCP_MANUAL = true after mcp:setUrl (header selector)
 | `fs:list` | invoke | `{path, parent, items:[{name, path, dir, size}]}`; audio extensions filter, hidden skipped |
 | `fav:get` / `fav:set` | invoke | favourites JSON in `app.getPath('userData')/favorites.json`; defaults Home, FL Samples (`~/Documents/Image-Line/Samples`), Downloads, Desktop |
 | `unit:upload` | invoke | spawn `/usr/bin/ssh -o BatchMode=yes root@<host> "mkdir -p … && cat > …"`, pipe local file to stdin |
+| `stems:prepare` | invoke | make `~/Documents/Maschine Assistant/Stems/<project> <timestamp>/`, return the path |
+| `unit:ensureDir` / `unit:removeDir` | invoke | SSH `mkdir -p … && chmod 777` / `rm -rf` for the hidden remote stem directory |
+| `stems:fetch` | invoke | download each rendered WAV over SSH, trim the tail bar at the arrangement length, scan for clipping, rename |
+| `shell:openPath` | invoke | reveal an output folder from the Stems panel |
 
 Permissions: `session.setPermissionRequestHandler` grants `midi` (and media) to the page so
 WebMIDI audition works in Electron.
@@ -72,7 +76,8 @@ Globals (classic script, hoisted helpers):
 - `KIT` — 16 pads `{name, path, buffer, volume, pan, tune, poly, choke, env, att, hold, dec,
   sus, rel, mute}`, plus WebAudio voices/decoding.
 - `AR` — arranger: groups, patterns per group, scenes, sections, selection, view, transport
-  cache, follow timer/rAF.
+  cache, follow timer/rAF; `stemModes` (group_id → `group`/`sounds`, persisted in
+  `localStorage`), `bouncing`, `stemOut`.
 - `LB` — local browser (`listLocal`); `MB` — unit browser (`mProducts`, `mOpenProduct`,
   `mOpenBank`, `mOpenSub`, `browserSet` polls busy/scanning); `FAVS`.
 - `Y` — synth parameter page; `TOOLS` — tools list.
@@ -99,6 +104,17 @@ arranger → `arrLoad()`; leaving the Arranger stops follow.
 loop computes `playhead + elapsed × tpb × tempo / 60`; if `loop_active` it wraps inside
 `loop_begin … loop_begin + loop_length`. Stops on uncheck, tab leave, or when the transport is
 not playing.
+
+### Bounce Stems
+
+`arrBounceStems()` reads sections, scenes, patterns and events over MCP, creates a temporary
+("Stems Temp") scene and one song-length pattern per group, copies each section's pattern
+events into place (looping/truncating to the section length), then calls `export_audio` per
+group or per sounding sound. Main (`stems:fetch`) downloads the WAVs over SSH, trims the WAV
+at the arrangement length (the unit adds a loop tail), scans for full-scale samples and
+renames the files to `Group.wav` / `Group - Sound.wav`. The temporary patterns and scene are
+deleted in a `finally`, and the original view/section/group/sound focus is restored. It
+refuses while the song clips layer is on. See `docs/STEMS.md`.
 
 ### Kit → Send to Maschine
 

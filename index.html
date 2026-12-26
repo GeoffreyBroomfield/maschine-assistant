@@ -97,6 +97,13 @@
   .arrrow select { flex:1; min-width:0; }
   .arrrow input[type=number] { width:70px; }
   #arranger button.on { color:var(--accent); border-color:var(--accent); }
+  .arrbounce { width:clamp(240px, 20vw, 320px); flex:none; display:flex; flex-direction:column; min-height:0;
+               border-left:1px solid var(--line); padding-left:12px; }
+  .arrbounce .list { flex:1; min-height:60px; max-height:none; }
+  .stemrow { display:flex; align-items:center; gap:8px; font-size:12px; margin-bottom:6px; }
+  .stemrow .gname { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .stemrow select { width:120px; flex:none; }
+  #a-stem-status { white-space:pre-wrap; max-height:150px; overflow:auto; }
   .rollflex { display:flex; gap:10px; align-items:stretch; flex:1; min-height:0; }
   .rollcol { flex:1; min-width:0; display:flex; flex-direction:column; min-height:0; }
   .palette { width:230px; flex:none; display:flex; flex-direction:column; min-height:0; }
@@ -269,6 +276,20 @@
       <div class="arrtrack" id="a-track"><div id="a-track-inner"></div></div>
       <div class="arrrow" id="a-sec-editor" style="margin-top:8px"></div>
       <div class="hint" id="a-tips">Drag a scene onto the timeline to place it, drag sections to reorder, drag a section's right edge to resize. 1-bar fill: Dup → Unique → 1 bar. Follow watches it play.</div>
+    </div>
+    <div class="arrbounce" id="a-bounce-panel">
+      <div class="panehead">
+        <span class="muted" data-ico="layers">Stems</span>
+        <span class="spacer"></span>
+      </div>
+      <div class="hint" style="margin:0 0 6px">Group stem = one file. Per sound = one file per playing Sound.</div>
+      <div class="list" id="a-stem-groups"></div>
+      <div class="row" style="margin-top:8px">
+        <button id="a-bounce" class="pri" data-ico="download">Bounce Stems</button>
+        <button id="a-stem-open" data-ico="library" style="display:none">Open folder</button>
+      </div>
+      <div class="hint" id="a-stem-hint">Uses the unit's export settings — WAV, 48 kHz, 32-bit float, Normalize off, Loop Optimize off.</div>
+      <div class="hint" id="a-stem-status"></div>
     </div>
   </div>
 </section>
@@ -1795,7 +1816,8 @@ function injectIcons() {
    ==================================================================== */
 const AR = { groups: [], patterns: {}, scenes: [], sections: [], tpb: 960, bar: 3840,
   selScene: null, selSection: null, view: 'idea_space', song: false, follow: false,
-  timer: null, raf: 0, tp: null, tpAt: 0, polling: false, dragSec: null, dragScene: null };
+  timer: null, raf: 0, tp: null, tpAt: 0, polling: false, dragSec: null, dragScene: null,
+  stemModes: {}, bouncing: false, stemOut: null };
 const AR_PX = 64;
 function arrSceneName(i) { const s = AR.scenes.find(x => x.index === i); return s ? (s.name || ('Scene ' + (s.index + 1))) : '—'; }
 function arrTotal() { let t = 0; for (const s of AR.sections) t = Math.max(t, (s.position_ticks || 0) + (s.length_ticks || 0)); return t; }
@@ -1819,6 +1841,304 @@ function arrUpdateTransport() {
     ph.style.display = 'block'; ph.style.left = ((t / bar) * AR_PX) + 'px';
   } else ph.style.display = 'none';
 }
+/* ---------- Stems: flatten the section arrangement and render stems ---------- */
+function loadStemModes() {
+  try { AR.stemModes = JSON.parse(localStorage.getItem('ma-stem-modes') || '{}') || {}; }
+  catch (e) { AR.stemModes = {}; }
+}
+function saveStemModes() {
+  try { localStorage.setItem('ma-stem-modes', JSON.stringify(AR.stemModes || {})); } catch (e) {}
+}
+function stemStatus(t) { say('a-stem-status', t); }
+function stemSafe(s, fallback) {
+  const t = String(s == null ? '' : s).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim().replace(/[. ]+$/g, '');
+  return (t || fallback || 'Stem').slice(0, 70);
+}
+function stemExt(remote) {
+  const m = String(remote || '').match(/(\.[A-Za-z0-9]+)$/);
+  return m ? m[1].toLowerCase() : '.wav';
+}
+function arrRenderStems() {
+  const el = $('a-stem-groups'); if (!el) return;
+  const groups = AR.groups || [];
+  el.innerHTML = '';
+  if (!groups.length) el.innerHTML = '<div class="rowitem muted">no groups</div>';
+  for (const g of groups) {
+    const mode = (AR.stemModes && AR.stemModes[g.group_id]) || 'group';
+    const d = document.createElement('div'); d.className = 'stemrow';
+    const nm = g.name || ('Group ' + (g.index + 1));
+    d.innerHTML = `<span class="gname" title="${esc(nm)}">${esc(nm)}</span>
+      <select data-gid="${esc(g.group_id)}">
+        <option value="group" ${mode === 'group' ? 'selected' : ''}>Group stem</option>
+        <option value="sounds" ${mode === 'sounds' ? 'selected' : ''}>Per sound</option>
+      </select>`;
+    const sel = d.querySelector('select');
+    sel.disabled = !!AR.bouncing;
+    sel.onchange = e => { AR.stemModes[g.group_id] = e.target.value; saveStemModes(); };
+    el.appendChild(d);
+  }
+  const hasSections = !!(AR.sections && AR.sections.length);
+  const clipsOn = !!AR.song;
+  const hint = $('a-stem-hint');
+  if (hint) hint.textContent = clipsOn
+    ? 'The song clips layer is on — turn it off to bounce the section arrangement.'
+    : (hasSections
+      ? "Uses the unit's export settings — WAV, 48 kHz, 32-bit float, Normalize off, Loop Optimize off."
+      : 'No sections yet — arrange on the Timeline first.');
+  const btn = $('a-bounce'); if (btn) btn.disabled = !!AR.bouncing || !hasSections || clipsOn;
+  const open = $('a-stem-open'); if (open) open.style.display = AR.stemOut ? '' : 'none';
+}
+
+async function arrBounceStems() {
+  if (AR.bouncing) return;
+  if (!(AR.sections && AR.sections.length)) { stemStatus('No sections to bounce — arrange on the Timeline first.'); return; }
+  if (!(window.maschine && window.maschine.prepareStems && window.maschine.ensureUnitDir &&
+        window.maschine.removeUnitDir && window.maschine.fetchStems)) {
+    stemStatus('Bounce Stems needs the desktop app and its SSH helpers.'); return;
+  }
+  const host = kitUnitHost();
+  if (!host) { stemStatus('No Maschine+ host — connect first.'); return; }
+  AR.bouncing = true; AR.stemOut = null;
+  const btn = $('a-bounce'); if (btn) btn.disabled = true;
+  const openBtn = $('a-stem-open'); if (openBtn) openBtn.style.display = 'none';
+  stemStatus('Preparing…');
+
+  const notes = [];
+  let tempScene = null, tempPatterns = [];
+  let remoteDir = null, outDir = null, entriesCount = 0;
+  let fetchDone = false, remoteRemoved = false;
+  const origin = { view: 'idea_space', section: null, scene: null, group: null, sound: null };
+
+  try {
+    const project = await call('get_project', {});
+    const groups = (await call('list_groups', {})).groups || [];
+    const arrState = await call('get_arranger', {});
+    const sectionsR = await call('list_sections', {});
+    const sections = (sectionsR.sections || []).slice().sort((a, b) => (a.position_ticks || 0) - (b.position_ticks || 0));
+    const scenesR = await call('list_scenes', {});
+    if (!sections.length) throw new Error('No sections — arrange on the Timeline first.');
+    if (arrState.song_layer) throw new Error('The song clips layer is on; turn it off to bounce the section arrangement, or use File → Export Audio on the unit for clips.');
+
+    const tpb = sectionsR.ticks_per_beat || 960;
+    const tempo = Number(project.tempo) || 120;
+    const totalTicks = Math.max(...sections.map(s => (s.position_ticks || 0) + (s.length_ticks || 0)));
+    if (!(totalTicks > 0)) throw new Error('The sections have no length.');
+    const totalSeconds = totalTicks * 60 / (tpb * tempo);
+
+    origin.view = arrState.view || 'idea_space';
+    origin.section = sectionsR.focused_section_index;
+    origin.scene = scenesR.focused_scene_index;
+    origin.group = (groups.find(g => g.focused) || {}).index;
+    if (origin.group != null) {
+      const ss = await call('list_sounds', { group_index: origin.group });
+      origin.sound = (ss.sounds || []).find(s => s.focused) ? (ss.sounds || []).find(s => s.focused).index : null;
+    }
+
+    const tp = await call('get_transport', {});
+    if (tp.playing) { await call('stop_transport', {}); notes.push('Stopped the transport.'); }
+
+    const patterns = {}, sounds = {};
+    for (const g of groups) {
+      patterns[g.index] = (await call('list_patterns', { group_index: g.index })).patterns || [];
+      const ss = await call('list_sounds', { group_index: g.index });
+      sounds[g.index] = (ss.sounds || []).filter(s => (s.modules || []).length > 0);
+    }
+    const used = {};
+    for (const g of groups) {
+      used[g.index] = new Set();
+      for (const sec of sections) for (const pp of (sec.patterns || [])) if (pp.group_index === g.index) used[g.index].add(pp.pattern_index);
+    }
+
+    /* Read the events of every source pattern once. The pattern is focused from
+       a section whose scene contains it, so focusing it changes no scene. */
+    const cache = {};
+    let readN = 0;
+    for (const g of groups) {
+      for (const p of used[g.index]) {
+        const sec = sections.find(s => (s.patterns || []).some(pp => pp.group_index === g.index && pp.pattern_index === p));
+        if (!sec) continue;
+        await call('edit_section', { action: 'focus', section_index: sec.index });
+        await call('edit_pattern', { action: 'focus', group_index: g.index, pattern_index: p });
+        const bySound = {};
+        for (const s of sounds[g.index]) {
+          const er = await call('get_events', { sound_index: s.index });
+          bySound[s.index] = er.events || [];
+        }
+        cache[g.index + ':' + p] = bySound;
+        readN++;
+        stemStatus(`Reading patterns… ${readN}`);
+      }
+    }
+
+    /* A new scene no section uses: the temp patterns can be focused there
+       without touching any scene that is part of the arrangement. */
+    const sc = await call('create_scene', {});
+    tempScene = sc.scene_index;
+    if (tempScene == null) { const ss = await call('list_scenes', {}); tempScene = ss.scenes.length ? ss.scenes[ss.scenes.length - 1].index : null; }
+    if (tempScene == null) throw new Error('Could not create a temporary scene.');
+    await call('set_scene', { scene_index: tempScene, name: 'Stems Temp' });
+
+    const tempIdx = {};
+    for (const g of groups) {
+      const usedIdx = new Set((patterns[g.index] || []).map(p => p.index));
+      let free = 0; while (usedIdx.has(free)) free++;
+      const cp = await call('create_pattern', { group_index: g.index, pattern_index: free });
+      const pi = cp.pattern_index != null ? cp.pattern_index : free;
+      tempIdx[g.index] = pi;
+      tempPatterns.push({ group_index: g.index, pattern_index: pi });
+      await call('set_pattern', { group_index: g.index, pattern_index: pi, name: 'Stems Temp' });
+    }
+
+    remoteDir = `/run/media/mmcblk0p1/.maschine-assistant-stems-${Date.now()}`;
+    await window.maschine.ensureUnitDir(host, remoteDir);
+    outDir = await window.maschine.prepareStems(project.name || 'Project');
+
+    const entries = [];
+    const usedNames = new Set();
+    let probWarn = false;
+    const uniqueLocal = (base, ext) => {
+      let name = base + ext, n = 2;
+      while (usedNames.has(name)) name = base + ' (' + (n++) + ')' + ext;
+      usedNames.add(name); return name;
+    };
+    const groupName = g => g.name || ('Group ' + (g.index + 1));
+
+    for (const g of groups) {
+      const pi = tempIdx[g.index]; if (pi == null) continue;
+      await call('edit_pattern', { action: 'focus', group_index: g.index, pattern_index: pi });
+
+      const notesBy = {}, midiBy = {}, eventSounds = new Set();
+      for (const sec of sections) {
+        const pp = (sec.patterns || []).find(x => x.group_index === g.index);
+        if (!pp) continue;
+        const src = cache[g.index + ':' + pp.pattern_index] || {};
+        const pat = (patterns[g.index] || []).find(x => x.index === pp.pattern_index);
+        const P = (pat && pat.length_ticks) || sec.length_ticks || 0;
+        if (!P) continue;
+        const S = sec.position_ticks || 0, L = sec.length_ticks || 0, E = S + L;
+        for (let k = 0; S + k * P < E; k++) {
+          const base = S + k * P;
+          for (const siKey of Object.keys(src)) {
+            const si = +siKey;
+            for (const ev of src[siKey]) {
+              if (ev.muted || ev.probability === 0) continue;
+              if (ev.type === 'note' && ev.probability != null && ev.probability !== 100) probWarn = true;
+              const pos = base + ev.position_ticks;
+              if (pos >= E) continue;
+              if (ev.type === 'note') {
+                (notesBy[si] = notesBy[si] || []).push({ position_ticks: pos, pitch: ev.pitch,
+                  length_ticks: Math.max(1, ev.length_ticks || 1), velocity: ev.velocity });
+                eventSounds.add(si);
+              } else if (['pitch_bend', 'cc', 'channel_pressure', 'poly_pressure'].includes(ev.type)) {
+                const o = { position_ticks: pos, type: ev.type, value: ev.value };
+                if (ev.type === 'cc') o.controller = ev.controller;
+                if (ev.type === 'poly_pressure') o.pitch = ev.pitch;
+                (midiBy[si] = midiBy[si] || []).push(o);
+                eventSounds.add(si);
+              }
+            }
+          }
+        }
+      }
+      if (!eventSounds.size) { notes.push(groupName(g) + ': no events in the arrangement — skipped.'); continue; }
+      for (const siKey of Object.keys(notesBy)) {
+        const arr = notesBy[siKey].sort((a, b) => a.position_ticks - b.position_ticks);
+        for (let i = 0; i < arr.length; i += 200) await call('add_notes', { sound_index: +siKey, notes: arr.slice(i, i + 200), replace: i === 0 });
+      }
+      for (const siKey of Object.keys(midiBy)) {
+        const arr = midiBy[siKey].sort((a, b) => a.position_ticks - b.position_ticks);
+        for (let i = 0; i < arr.length; i += 200) await call('add_midi_events', { sound_index: +siKey, events: arr.slice(i, i + 200) });
+      }
+      await call('set_pattern', { group_index: g.index, pattern_index: pi, length_ticks: totalTicks, explicit: true });
+
+      const mode = (AR.stemModes && AR.stemModes[g.group_id]) || 'group';
+      const exportOne = async args => {
+        const r = await call('export_audio', Object.assign({ directory: remoteDir, group_index: g.index }, args));
+        return r.files || [];
+      };
+      if (mode === 'sounds') {
+        for (const si of [...eventSounds].sort((a, b) => a - b)) {
+          const fs = await exportOne({ sound_index: si, level: 'sound' });
+          const snd = sounds[g.index].find(x => x.index === si) || { name: 'Sound ' + (si + 1) };
+          const sndName = snd.name || ('Sound ' + (si + 1));
+          fs.forEach((f, idx) => {
+            const ext = stemExt(f);
+            let base = stemSafe(groupName(g)) + ' - ' + stemSafe(sndName);
+            if (fs.length > 1) base += ' - ' + (idx + 1);
+            entries.push({ remote: f, local: uniqueLocal(base, ext) });
+          });
+          stemStatus(`Rendering ${groupName(g)} · ${sndName}…`);
+        }
+      } else {
+        const fs = await exportOne({ level: 'group' });
+        fs.forEach((f, idx) => {
+          const ext = stemExt(f);
+          let base = stemSafe(groupName(g));
+          if (fs.length > 1) base += ' - ' + (idx + 1);
+          entries.push({ remote: f, local: uniqueLocal(base, ext) });
+        });
+        stemStatus(`Rendering ${groupName(g)}…`);
+      }
+      entriesCount = entries.length;
+    }
+    if (!entries.length) throw new Error('Nothing to bounce — no groups had notes or MIDI events in the arrangement.');
+
+    stemStatus(`Downloading ${entries.length} file${entries.length === 1 ? '' : 's'}…`);
+    const fetched = await window.maschine.fetchStems({ host, files: entries, destDir: outDir, trimSeconds: totalSeconds });
+    fetchDone = true;
+    const results = (fetched && fetched.results) || [];
+    const okN = results.filter(r => r.ok).length;
+    const bad = results.filter(r => !r.ok);
+    const clipped = results.filter(r => r.ok && r.clipped > 0).length;
+    const over = results.filter(r => r.ok && r.over > 0).length;
+    const untrimmed = results.filter(r => r.ok && r.trimmed === false).length;
+    if (okN > 0) AR.stemOut = outDir;
+    notes.push(`Bounced ${entries.length} stem${entries.length === 1 ? '' : 's'} — ${okN} saved.`);
+    if (clipped) notes.push(`${clipped} file${clipped === 1 ? '' : 's'} hit 0 dBFS and clipped — set the unit's export bit depth to 32-bit float.`);
+    if (over) notes.push(`${over} float file${over === 1 ? '' : 's'} peak above 0 dBFS (fine in float).`);
+    if (untrimmed) notes.push(`${untrimmed} file${untrimmed === 1 ? '' : 's'} were not WAV (or unsupported WAV) and were left untrimmed; set TYPE to WAV.`);
+    if (probWarn) notes.push('Probability rolls were copied as always-on; muted notes were skipped.');
+    if (bad.length) notes.push(`${bad.length} file${bad.length === 1 ? '' : 's'} failed to download. Originals remain at ${remoteDir}.`);
+    if (!bad.length) {
+      try { await window.maschine.removeUnitDir(host, remoteDir); remoteRemoved = true; }
+      catch (e) { notes.push('Remote cleanup: ' + String(e.message || e).slice(0, 80)); }
+    }
+  } catch (e) {
+    notes.push('Bounce failed: ' + String((e && e.message) || e).slice(0, 300));
+    if (remoteDir && entriesCount > 0) notes.push('Exports are on the unit at ' + remoteDir + '.');
+  } finally {
+    for (const t of tempPatterns) {
+      try { await call('edit_pattern', { action: 'delete', group_index: t.group_index, pattern_index: t.pattern_index }); }
+      catch (e) { notes.push('Temp pattern cleanup: ' + String((e && e.message) || e).slice(0, 80)); }
+    }
+    if (tempScene != null) {
+      try { await call('edit_scene', { action: 'delete', scene_index: tempScene }); }
+      catch (e) { notes.push('Temp scene cleanup: ' + String((e && e.message) || e).slice(0, 80)); }
+    }
+    if (remoteDir && !fetchDone && entriesCount === 0 && !remoteRemoved) {
+      try { await window.maschine.removeUnitDir(host, remoteDir); } catch (e) {}
+    }
+    try {
+      if (origin.view === 'timeline') {
+        await call('set_arranger', { view: 'timeline' });
+        if (origin.section != null) await call('edit_section', { action: 'focus', section_index: origin.section });
+      } else {
+        await call('set_arranger', { view: 'idea_space' });
+        if (origin.scene != null) { try { await call('edit_scene', { action: 'focus', scene_index: origin.scene }); } catch (e) {} }
+      }
+    } catch (e) {}
+    try {
+      if (origin.group != null) {
+        await call('focus_group', { group_index: origin.group });
+        if (origin.sound != null) await call('focus_sound', { group_index: origin.group, sound_index: origin.sound });
+      }
+    } catch (e) {}
+    stemStatus(notes.join('\n') + (AR.stemOut ? '\nFolder: ' + AR.stemOut : ''));
+    AR.bouncing = false;
+    try { await arrLoad(); } catch (e) { arrRender(); }
+  }
+}
+
 function arrRenderScenes() {
   const el = $('a-scenes'); if (!el) return; el.innerHTML = '';
   for (const s of AR.scenes) {
@@ -1956,7 +2276,7 @@ function arrStartResize(ev, s, block) {
   window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
 }
 function arrRender() {
-  arrRenderScenes(); arrRenderSceneEditor(); arrRenderTimeline();
+  arrRenderScenes(); arrRenderSceneEditor(); arrRenderTimeline(); arrRenderStems();
   $('a-view-idea').classList.toggle('on', AR.view === 'idea_space');
   $('a-view-time').classList.toggle('on', AR.view === 'timeline');
   $('a-songlayer').checked = !!AR.song;
@@ -2000,6 +2320,8 @@ async function arrPoll() {
 }
 function arrBind() {
   $('a-refresh').onclick = () => arrLoad();
+  $('a-bounce').onclick = arrBounceStems;
+  $('a-stem-open').onclick = async () => { if (AR.stemOut && window.maschine && window.maschine.openPath) await window.maschine.openPath(AR.stemOut); };
   $('a-follow').onchange = e => { if (e.target.checked) { AR.follow = true; arrLoad(); arrPoll(); } else arrStopFollow(); };
   $('a-view-idea').onclick = async () => { try { await call('set_arranger', { view: 'idea_space' }); AR.view = 'idea_space'; await new Promise(r => setTimeout(r, 300)); await arrLoad(); } catch (e) { say('a-msg', 'error: ' + e.message); } };
   $('a-view-time').onclick = async () => { try { await call('set_arranger', { view: 'timeline' }); AR.view = 'timeline'; await new Promise(r => setTimeout(r, 300)); await arrLoad(); } catch (e) { say('a-msg', 'error: ' + e.message); } };
@@ -2032,7 +2354,7 @@ function arrBind() {
 }
 
 /* ---------- boot ---------- */
-injectIcons(); health(); loadRollGroups(); loadTools(); initScaleUI(); initMIDI(); kitBind(); renderKit(); kitSettings(); refreshKitLibrary(); setTimeout(layoutKitStage, 60); loadFavorites(); listLocal(''); mProducts(); arrBind();
+loadStemModes(); injectIcons(); health(); loadRollGroups(); loadTools(); initScaleUI(); initMIDI(); kitBind(); renderKit(); kitSettings(); refreshKitLibrary(); setTimeout(layoutKitStage, 60); loadFavorites(); listLocal(''); mProducts(); arrBind();
 $('midi-reload').onclick = initMIDI;
 setTimeout(resizeCanvases, 50);
 const tabParam = new URLSearchParams(location.search).get('tab');

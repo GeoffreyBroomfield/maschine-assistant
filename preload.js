@@ -20,4 +20,9 @@ contextBridge.exposeInMainWorld('maschine', {
   pickAudio: () => ipcRenderer.invoke('kit:pickAudio'),
   readAudio: (p) => ipcRenderer.invoke('kit:readAudio', p),
   pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch (e) { return null; } },
+  prepareStems: (projectName) => ipcRenderer.invoke('stems:prepare', projectName),
+  ensureUnitDir: (host, dir) => ipcRenderer.invoke('unit:ensureDir', { host, dir }),
+  removeUnitDir: (host, dir) => ipcRenderer.invoke('unit:removeDir', { host, dir }),
+  fetchStems: (cfg) => ipcRenderer.invoke('stems:fetch', cfg),
+  openPath: (p) => ipcRenderer.invoke('shell:openPath', p),
 });

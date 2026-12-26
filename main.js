@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, session, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, session, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -196,6 +196,214 @@ ipcMain.handle('unit:upload', async (_e, { host, localPath, remoteDir, name }) =
     fs.createReadStream(localPath).pipe(p.stdin);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Stems: download the exported WAVs from the Maschine+ and trim the tail bar
+// that the unit adds after the last bar. A stem export is the pattern length
+// plus up to a few seconds; the extra time contains a loop restart, so cut at
+// the arrangement length. Only WAV formats 1 (PCM) and 3 (float) are handled;
+// anything else is kept as downloaded.
+// ---------------------------------------------------------------------------
+const STEM_REMOTE_RE = /^\/run\/media\/mmcblk0p1\/\.maschine-assistant-stems-\d+$/;
+const STEM_FILE_RE = /^\/run\/media\/mmcblk0p1\/\.maschine-assistant-stems-\d+\/[^\r\n\0]+$/;
+function stemHostOk(host) { return /^[A-Za-z0-9._-]+$/.test(String(host || '')); }
+function stemSafe(s, fallback) {
+  const t = String(s == null ? '' : s).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim().replace(/[. ]+$/g, '');
+  return (t || fallback || 'Stem').slice(0, 70);
+}
+function sshRun(host, remote, timeoutMs = 30000) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(SSH_BIN, ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=no',
+      '-o', 'ConnectTimeout=8', 'root@' + host, remote]);
+    let out = [], err = '';
+    const timer = setTimeout(() => { try { p.kill('SIGKILL'); } catch (e) {} reject(new Error('ssh timeout')); }, timeoutMs);
+    p.stdout.on('data', d => out.push(d));
+    p.stderr.on('data', d => { err += d; if (err.length > 4000) err = err.slice(-4000); });
+    p.on('error', e => { clearTimeout(timer); reject(e); });
+    p.on('close', code => {
+      clearTimeout(timer);
+      if (code === 0) resolve({ stdout: Buffer.concat(out), stderr: err });
+      else reject(new Error('ssh exit ' + code + ': ' + err.trim().slice(0, 200)));
+    });
+  });
+}
+function sshCatToFile(host, remote, dest, timeoutMs = 180000) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(SSH_BIN, ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=no',
+      '-o', 'ConnectTimeout=8', 'root@' + host, 'cat ' + shq(remote)]);
+    const ws = fs.createWriteStream(dest);
+    let err = '', closed = false, code = null, wsDone = false, failed = false;
+    const timer = setTimeout(() => { fail(new Error('ssh cat timeout')); }, timeoutMs);
+    function fail(e) {
+      if (failed) return; failed = true;
+      clearTimeout(timer);
+      try { p.kill('SIGKILL'); } catch (e2) {}
+      try { ws.destroy(); } catch (e2) {}
+      reject(e);
+    }
+    function maybe() {
+      if (closed && wsDone && code === 0) { clearTimeout(timer); resolve(); }
+    }
+    p.stderr.on('data', d => { err += d; if (err.length > 4000) err = err.slice(-4000); });
+    p.on('error', fail);
+    ws.on('error', fail);
+    p.stdout.pipe(ws);
+    p.on('close', c => {
+      closed = true; code = c;
+      if (c !== 0) { fail(new Error('ssh cat exit ' + c + ': ' + err.trim().slice(0, 200))); return; }
+      try { ws.end(); } catch (e) {}
+      maybe();
+    });
+    ws.on('finish', () => { wsDone = true; maybe(); });
+  });
+}
+function wavChunks(buf) {
+  if (buf.length < 12 || buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') return null;
+  let off = 12; const chunks = []; let fmt = null; let dataIndex = -1;
+  while (off + 8 <= buf.length) {
+    const id = buf.toString('ascii', off, off + 4);
+    const size = buf.readUInt32LE(off + 4);
+    const start = off + 8;
+    const end = Math.min(buf.length, start + size);
+    if (id === 'fmt ' && size >= 16) {
+      let format = buf.readUInt16LE(start);
+      const channels = buf.readUInt16LE(start + 2);
+      const sampleRate = buf.readUInt32LE(start + 4);
+      const blockAlign = buf.readUInt16LE(start + 12);
+      const bits = buf.readUInt16LE(start + 14);
+      if (format === 0xFFFE && size >= 40) format = buf.readUInt16LE(start + 24);
+      fmt = { format, channels, sampleRate, blockAlign, bits };
+    }
+    if (id === 'data' && dataIndex < 0) dataIndex = chunks.length;
+    chunks.push({ id, size, start, end });
+    off = start + size + (size & 1);
+    if (off <= start) break;
+  }
+  return fmt && dataIndex >= 0 ? { chunks, fmt, dataIndex } : null;
+}
+function rebuildWav(buf, chunks, dataIndex, keepBytes) {
+  const parts = [];
+  let dataDone = false;
+  for (let i = 0; i < chunks.length; i++) {
+    const c = chunks[i];
+    const len = (i === dataIndex) ? Math.min(keepBytes, c.end - c.start) : (c.end - c.start);
+    if (i === dataIndex) dataDone = true;
+    const head = Buffer.alloc(8); head.write(c.id, 0, 'ascii'); head.writeUInt32LE(len, 4);
+    parts.push(head, buf.subarray(c.start, c.start + len));
+    if (len & 1) parts.push(Buffer.from([0]));
+  }
+  if (!dataDone) return null;
+  const body = Buffer.concat(parts);
+  const out = Buffer.alloc(12 + body.length);
+  out.write('RIFF', 0); out.writeUInt32LE(4 + body.length, 4); out.write('WAVE', 8); body.copy(out, 12);
+  return out;
+}
+function scanClipping(data, fmt) {
+  const channels = fmt.channels || 1;
+  let clipped = 0, over = 0;
+  if (fmt.format === 3 && fmt.bits === 32) {
+    for (let i = 0; i + 4 <= data.length; i += 4) {
+      const v = data.readFloatLE(i);
+      if (Math.abs(v) >= 1) over++;
+    }
+    return { clipped: 0, over };
+  }
+  if (fmt.format !== 1) return { clipped: 0, over: 0, unsupported: true };
+  if (fmt.bits === 16) {
+    for (let i = 0; i + 2 <= data.length; i += 2) {
+      const v = data.readInt16LE(i);
+      if (v >= 32767 || v <= -32768) clipped++;
+    }
+  } else if (fmt.bits === 24) {
+    for (let i = 0; i + 3 <= data.length; i += 3) {
+      let v = data[i] | (data[i + 1] << 8) | (data[i + 2] << 16);
+      if (v & 0x800000) v -= 0x1000000;
+      if (v >= 8388607 || v <= -8388608) clipped++;
+    }
+  } else if (fmt.bits === 32) {
+    for (let i = 0; i + 4 <= data.length; i += 4) {
+      const v = data.readInt32LE(i);
+      if (v >= 2147483647 || v <= -2147483648) clipped++;
+    }
+  }
+  return { clipped, over: 0 };
+}
+function trimWavFile(file, seconds) {
+  const buf = fs.readFileSync(file);
+  const parsed = wavChunks(buf);
+  if (!parsed) return { trimmed: false, note: 'not a WAV file; left untrimmed' };
+  const { chunks, fmt, dataIndex } = parsed;
+  if (!fmt || ![1, 3].includes(fmt.format) || !fmt.blockAlign || !fmt.sampleRate) {
+    return { trimmed: false, note: 'unsupported WAV format; left untrimmed' };
+  }
+  const data = chunks[dataIndex];
+  const totalFrames = Math.floor((data.end - data.start) / fmt.blockAlign);
+  const keepFrames = seconds && seconds > 0 ? Math.min(totalFrames, Math.max(0, Math.round(seconds * fmt.sampleRate))) : totalFrames;
+  const keepBytes = keepFrames * fmt.blockAlign;
+  let trimmed = false;
+  if (keepFrames < totalFrames) {
+    const out = rebuildWav(buf, chunks, dataIndex, keepBytes);
+    if (out) { fs.writeFileSync(file, out); trimmed = true; }
+  }
+  const scanned = scanClipping(buf.subarray(data.start, data.start + keepBytes), fmt);
+  return {
+    trimmed, format: fmt.format === 3 ? 'float' : 'pcm', bits: fmt.bits, sampleRate: fmt.sampleRate,
+    channels: fmt.channels, frames: totalFrames, keptFrames: keepFrames,
+    duration: keepFrames / fmt.sampleRate, ...scanned
+  };
+}
+ipcMain.handle('stems:prepare', async (_e, projectName) => {
+  const base = path.join(app.getPath('documents'), 'Maschine Assistant', 'Stems');
+  const d = new Date(); const p = n => String(n).padStart(2, '0');
+  const stamp = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`;
+  let dir = path.join(base, `${stemSafe(projectName, 'Project')} ${stamp}`);
+  let n = 2; while (fs.existsSync(dir)) dir = path.join(base, `${stemSafe(projectName, 'Project')} ${stamp} (${n++})`);
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+});
+ipcMain.handle('unit:ensureDir', async (_e, { host, dir } = {}) => {
+  if (!stemHostOk(host) || !STEM_REMOTE_RE.test(String(dir || ''))) throw new Error('bad host or directory');
+  await sshRun(host, `mkdir -p ${shq(dir)} && chmod 777 ${shq(dir)}`);
+  return { ok: true };
+});
+ipcMain.handle('unit:removeDir', async (_e, { host, dir } = {}) => {
+  if (!stemHostOk(host) || !STEM_REMOTE_RE.test(String(dir || ''))) throw new Error('bad host or directory');
+  await sshRun(host, `rm -rf ${shq(dir)}`);
+  return { ok: true };
+});
+ipcMain.handle('stems:fetch', async (_e, { host, files, destDir, trimSeconds } = {}) => {
+  if (!stemHostOk(host)) throw new Error('bad host');
+  if (!Array.isArray(files) || !files.length) throw new Error('no files');
+  const base = path.join(app.getPath('documents'), 'Maschine Assistant', 'Stems');
+  const absDest = path.resolve(String(destDir || ''));
+  if (!(absDest === base || absDest.startsWith(base + path.sep))) throw new Error('bad destination');
+  fs.mkdirSync(absDest, { recursive: true });
+  const results = [];
+  for (const f of files) {
+    const remote = String(f && f.remote || '');
+    const local = path.basename(String(f && f.local || ''));
+    if (!STEM_FILE_RE.test(remote) || !local || local === '.' || local === '..' || local !== String(f.local || '')) {
+      results.push({ ok: false, remote, local, error: 'bad file path' }); continue;
+    }
+    const finalPath = path.join(absDest, local);
+    const partPath = path.join(absDest, '.' + local + '.part');
+    try {
+      await sshCatToFile(host, remote, partPath, 240000);
+      const info = trimWavFile(partPath, trimSeconds);
+      fs.renameSync(partPath, finalPath);
+      results.push({ ok: true, remote, local, path: finalPath, ...info });
+    } catch (e) {
+      try { fs.rmSync(partPath, { force: true }); } catch (e2) {}
+      results.push({ ok: false, remote, local, path: finalPath, error: String(e.message || e).slice(0, 300) });
+    }
+  }
+  return { ok: results.every(r => r.ok), results };
+});
+ipcMain.handle('shell:openPath', async (_e, p) => {
+  const r = await shell.openPath(String(p || ''));
+  return { ok: !r, error: r || null };
+});
+
 ipcMain.handle('chords', () =>
   JSON.parse(fs.readFileSync(path.join(__dirname, 'chords.json'), 'utf8')));
 
