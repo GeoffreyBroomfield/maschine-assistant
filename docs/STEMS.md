@@ -1,5 +1,7 @@
 # Bounce Stems
 
+![Stems panel in the Arranger](stems-panel.png)
+
 The **Stems** panel in the Arranger tab renders the section arrangement to WAV stems, without
 a DAW, a virtual audio device, an aggregate device, or the optional Tap plug-in. It is the
 offline companion to the unit's own *File → Export Audio*: same arrangement, but per group you

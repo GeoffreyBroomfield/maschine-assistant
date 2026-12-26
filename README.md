@@ -20,6 +20,7 @@ Electron (macOS; plus a Windows build target), ad-hoc signed, installed as `~/Ap
 | **Tools** | Every MCP tool with its input schema and a raw JSON call box. The escape hatch. |
 
 ![Arranger](arranger-demo.png)
+![Stems panel](docs/stems-panel.png)
 ![Piano Roll](roll-demo.png)
 
 ## Connection
