@@ -16,12 +16,18 @@ Electron (macOS; plus a Windows build target), ad-hoc signed, installed as `~/Ap
 | **Arranger** | Maschine Timeline: scenes (one pattern per group) on the left, sections on the right. Drag scenes onto the timeline, drag sections to reorder, drag a section edge to resize. **Follow** polls `get_transport` at ~20 Hz and interpolates the playhead between polls. A **Stems** panel on the right bounces each group as one stem or as one per playing Sound, for the whole section arrangement — see [docs/STEMS.md](docs/STEMS.md). |
 | **Kit** | Three columns — sample browser (This Mac / Maschine+), a 4×4 pad grid, pad settings. Drag audio onto pads, audition with WebAudio, save/load `.kit` recipes, and **Send to Maschine**: uploads samples over SSH, rescans, creates the group, loads each pad, applies level/pan/tune/polyphony/envelope, saves the `.mxgrp`. |
 | **Piano Roll** | FL-style canvas roll for the focused group/pattern: draw, move, resize, marquee, undo/redo, velocity lane, scale lock, chord stamp + draggable palette (linked chord blocks). **Commit → new pattern**. |
-| **Synth** | Reads the focused sound's plug-in parameter pages (`get_parameters`) and writes knobs with `set_parameters`. Optional follow. |
+| **Synth** | Reads the focused sound's plug-in parameter pages (`get_parameters`) and writes knobs with `set_parameters`; pattern **modulation** lane plus project **parameter snapshots** and perform/morph settings. Optional follow. |
+| **Project** | Copies the open `.mxprj` and every referenced sample to `Documents/Maschine Assistant/Snapshots`, lists and restores them, and can auto-snapshot before Send/Bounce. See [docs/PROJECT.md](docs/PROJECT.md). |
 | **Tools** | Every MCP tool with its input schema and a raw JSON call box. The escape hatch. |
 
 ![Arranger](arranger-demo.png)
 ![Stems panel](docs/stems-panel.png)
+![Project snapshots](docs/project-tab.png)
+![Synth modulation](docs/synth-mod.png)
 ![Piano Roll](roll-demo.png)
+
+The footer of every tab shows engine state, CPU load, audio-overload count and the master peak
+meter from `get_performance` / `get_master_routing`.
 
 ## Connection
 
@@ -34,8 +40,8 @@ Electron (macOS; plus a Windows build target), ad-hoc signed, installed as `~/Ap
 - `--mcp=<url>` / `MASCHINE_MCP` pins an endpoint. Picking one in the header dropdown pins it
   for the session.
 - The server has **no auth** — keep it on a trusted network / turn it off when done.
-- **Send to Maschine** also needs key auth on the unit: `ssh-copy-id root@<unit>` (the app runs
-  `ssh` → `cat >` to upload).
+- **Send to Maschine**, **Bounce Stems**, and **Project snapshots** also need key auth on the unit:
+  `ssh-copy-id root@<unit>` (they upload/download over SSH; MCP is the control channel).
 
 ## Install / run
 
@@ -78,7 +84,7 @@ index.html     the whole UI (no framework): canvas piano roll, kit grid, arrange
 chords.json    24 keys × 19 qualities × 4 voicings from the user's @Chord Toolkit (m79 = m9 alias)
 server.py      browser dev fallback
 skin/          recolor.py for the Maschine+ Custom Resources skin (+ docs/SKIN.md)
-docs/          ARCHITECTURE, MCP, ARRANGER, SKIN, STEMS
+docs/          ARCHITECTURE, MCP, ARRANGER, SKIN, STEMS, PROJECT, SYNTH
 lab/tap/       pass-through VST3 audio tap over the USB Ethernet link (see lab/tap/README.md)
 ```
 
@@ -89,11 +95,21 @@ lab/tap/       pass-through VST3 audio tap over the USB Ethernet link (see lab/t
 - `Send to Maschine` writes to `User Content/<Kit>/` and `Maschine 2/Groups/<Kit>.mxgrp` on the
   SD card, then creates a group in the open project — check the name before sending.
 - Manual changes made on the unit are picked up by Refresh / Recheck; the app holds no hidden
-  state beyond its local kits and favourites.
+  state beyond its local kits, favourites, snapshots and stems.
+- **Project** snapshots copy the `.mxprj` and its samples to local storage; restoring writes them
+  back to the original paths and calls `load_project`, so unsaved changes in the open project are
+  discarded after confirmation. The optional auto-snapshot runs before Send/Bounce and stops the
+  action if the snapshot is incomplete. See [docs/PROJECT.md](docs/PROJECT.md).
+- Sample uploads stage to a temporary name and rename into place, so a dropped SSH connection
+  does not replace the real sample with a half file.
 
 ## Known limits
 
-- Choke groups are not exposed by the MCP API — the Kit Maker's choke field is UI-only.
+- Choke groups, swing and macros are not exposed by this MCP version. The Kit Maker's choke
+  field is UI-only; the Synth tab exposes modulation and parameter snapshots instead.
+- Project snapshots are backup/restore, not project diff or merge; the `.mxprj` is binary. They
+  need a saved project file on the unit, and auto-snapshot refuses to proceed if the snapshot is
+  incomplete.
 - Clips (the per-group song layer) can be toggled and listed but not edited from the app; MCP
   has no convert-to-clip or clip-content call. Do those on the unit.
 - Bounce Stems follows the **section** arrangement (notes and MIDI in patterns), not the song

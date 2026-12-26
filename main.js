@@ -183,20 +183,49 @@ ipcMain.handle('fav:set', async (_e, list) => {
 });
 const shq = (x) => "'" + String(x).replace(/'/g, "'\\''") + "'";
 const SSH_BIN = process.env.SystemRoot ? path.join(process.env.SystemRoot, 'System32', 'OpenSSH', 'ssh.exe') : '/usr/bin/ssh';
-ipcMain.handle('unit:upload', async (_e, { host, localPath, remoteDir, name }) => {
-  return await new Promise((resolve, reject) => {
-    const remote = `mkdir -p ${shq(remoteDir)} && cat > ${shq(remoteDir + '/' + name)}`;
+
+// Upload to a temporary name in the destination directory, then rename. A dropped
+// SSH connection leaves the real file untouched rather than a half sample.
+function sshUploadFile(host, localPath, remotePath, timeoutMs = 240000) {
+  return new Promise((resolve, reject) => {
+    if (!/^\/[^\r\n\0]*$/.test(String(remotePath || ''))) return reject(new Error('bad remote path'));
+    const dir = path.posix.dirname(remotePath);
+    const tmp = path.posix.join(dir, '.' + path.posix.basename(remotePath) + '.part-' + Date.now() + '-' + Math.floor(Math.random() * 1e6));
+    const remote = `mkdir -p ${shq(dir)} && if cat > ${shq(tmp)}; then mv -f ${shq(tmp)} ${shq(remotePath)} && { chown ni-maschine:ni-maschine ${shq(remotePath)} 2>/dev/null || true; }; else rm -f ${shq(tmp)}; exit 1; fi`;
     const p = spawn(SSH_BIN, ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=no',
       '-o', 'ConnectTimeout=8', 'root@' + host, remote]);
-    let err = '';
-    p.stderr.on('data', d => { err += d; });
-    p.on('error', reject);
-    p.on('close', code => code === 0 ? resolve({ ok: true })
-      : reject(new Error('ssh exit ' + code + ': ' + err.trim().slice(0, 120))));
-    fs.createReadStream(localPath).pipe(p.stdin);
+    let err = '', failed = false;
+    const rs = fs.createReadStream(localPath);
+    const timer = setTimeout(() => {
+      if (failed) return; failed = true;
+      try { rs.destroy(); } catch (e) {}
+      try { p.kill('SIGKILL'); } catch (e) {}
+      reject(new Error('ssh upload timeout'));
+    }, timeoutMs);
+    function fail(e) {
+      if (failed) return; failed = true;
+      clearTimeout(timer);
+      try { rs.destroy(); } catch (e2) {}
+      try { p.kill('SIGKILL'); } catch (e2) {}
+      reject(e);
+    }
+    rs.on('error', e => fail(e));
+    p.on('error', e => fail(e));
+    p.stdin.on('error', () => {});
+    p.stderr.on('data', d => { err += d; if (err.length > 4000) err = err.slice(-4000); });
+    p.on('close', code => {
+      clearTimeout(timer);
+      if (code === 0) { if (!failed) resolve({ ok: true }); return; }
+      if (!failed) { failed = true; reject(new Error('ssh exit ' + code + ': ' + err.trim().slice(0, 120))); }
+    });
+    rs.pipe(p.stdin);
   });
-});
+}
 
+ipcMain.handle('unit:upload', async (_e, { host, localPath, remoteDir, name }) => {
+  if (!stemHostOk(host)) throw new Error('bad host');
+  return await sshUploadFile(host, localPath, path.posix.join(String(remoteDir || ''), String(name || '')));
+});
 // ---------------------------------------------------------------------------
 // Stems: download the exported WAVs from the Maschine+ and trim the tail bar
 // that the unit adds after the last bar. A stem export is the pattern length
@@ -399,6 +428,131 @@ ipcMain.handle('stems:fetch', async (_e, { host, files, destDir, trimSeconds } =
   }
   return { ok: results.every(r => r.ok), results };
 });
+
+// ---------------------------------------------------------------------------
+// Project snapshots: download the open .mxprj plus every sample it points at.
+// The project file stores absolute sample paths, so the manifest remembers both
+// the original remote path and the local copy. Restore puts the samples back
+// first, then the project file, and the renderer reloads it with load_project.
+// ---------------------------------------------------------------------------
+const SNAP_BASE = () => path.join(app.getPath('documents'), 'Maschine Assistant', 'Snapshots');
+function localStamp() {
+  const d = new Date(); const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`;
+}
+function ensureSnapBase() { fs.mkdirSync(SNAP_BASE(), { recursive: true }); }
+function scanSamplePaths(buf) {
+  const text = buf.toString('utf8');
+  const re = /\/[^\x00-\x1f\x7f]{1,2048}?\.(?:wav|aif|aiff|mp3|flac|ogg|m4a|opus)/gi;
+  const out = new Set(); let m;
+  while ((m = re.exec(text))) out.add(m[0]);
+  return [...out];
+}
+async function sshFileExists(host, remote) {
+  try { await sshRun(host, `test -f ${shq(remote)}`, 10000); return true; } catch (e) { return false; }
+}
+ipcMain.handle('snapshots:create', async (_e, { host, projectFile, projectName, extraSamples, info } = {}) => {
+  if (!stemHostOk(host)) throw new Error('bad host');
+  if (!/^\/[^\r\n\0]*$/.test(String(projectFile || ''))) throw new Error('The open project has no saved .mxprj file yet.');
+  ensureSnapBase();
+  const safeName = stemSafe(projectName || path.posix.basename(projectFile, '.mxprj'), 'Project');
+  let folder = path.join(SNAP_BASE(), safeName, localStamp());
+  let n = 2; while (fs.existsSync(folder)) folder = path.join(SNAP_BASE(), safeName, localStamp() + ' (' + (n++) + ')');
+  fs.mkdirSync(folder, { recursive: true });
+  try {
+    const localProject = path.join(folder, 'project.mxprj');
+    await sshCatToFile(host, projectFile, localProject, 240000);
+    const projectBuf = fs.readFileSync(localProject);
+    const paths = new Set(scanSamplePaths(projectBuf));
+    for (const p of (extraSamples || [])) if (typeof p === 'string' && /^\/[^\r\n\0]*$/.test(p)) paths.add(p);
+    const samplesDir = path.join(folder, 'samples');
+    fs.mkdirSync(samplesDir, { recursive: true });
+    const samples = []; const usedNames = new Set();
+    for (const remote of [...paths].sort()) {
+      const base = stemSafe(path.posix.basename(remote), 'sample');
+      const ext = path.extname(base);
+      const stem = base.slice(0, base.length - ext.length);
+      let localName = base, k = 2;
+      while (usedNames.has(localName)) localName = stem + ' (' + (k++) + ')' + ext;
+      usedNames.add(localName);
+      const localFile = path.join(samplesDir, localName);
+      try {
+        await sshCatToFile(host, remote, localFile, 240000);
+        const bytes = fs.statSync(localFile).size;
+        samples.push({ remote, local: 'samples/' + localName, ok: true, bytes });
+      } catch (e) {
+        samples.push({ remote, local: 'samples/' + localName, ok: false, error: String(e.message || e).slice(0, 200) });
+      }
+    }
+    const project = { name: projectName || path.posix.basename(projectFile, '.mxprj'), file: projectFile, local: 'project.mxprj' };
+    if (info && info.tempo != null) project.tempo = info.tempo;
+    if (info && info.group_count != null) project.group_count = info.group_count;
+    const manifest = { version: 1, created: new Date().toISOString(), project,
+      bytes: fs.statSync(localProject).size + samples.reduce((a, s) => a + (s.bytes || 0), 0),
+      samples, complete: samples.every(s => s.ok) };
+    fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify(manifest, null, 2));
+    return { ok: true, folder, manifest };
+  } catch (e) {
+    try { fs.rmSync(folder, { recursive: true, force: true }); } catch (e2) {}
+    throw e;
+  }
+});
+ipcMain.handle('snapshots:list', async () => {
+  ensureSnapBase();
+  const base = SNAP_BASE(); const out = [];
+  for (const pd of fs.readdirSync(base, { withFileTypes: true })) {
+    if (!pd.isDirectory() || pd.name.startsWith('.')) continue;
+    const projectDir = path.join(base, pd.name);
+    let children = []; try { children = fs.readdirSync(projectDir, { withFileTypes: true }); } catch (e) { continue; }
+    for (const sd of children) {
+      if (!sd.isDirectory() || sd.name.startsWith('.')) continue;
+      const folder = path.join(projectDir, sd.name);
+      let manifest = null, error = null;
+      try { manifest = JSON.parse(fs.readFileSync(path.join(folder, 'manifest.json'), 'utf8')); }
+      catch (e) { error = 'missing or invalid manifest.json'; }
+      const sampleCount = manifest && Array.isArray(manifest.samples) ? manifest.samples.length : 0;
+      const samplesOk = manifest && Array.isArray(manifest.samples) ? manifest.samples.filter(s => s.ok).length : 0;
+      out.push({ folder, projectName: (manifest && manifest.project && manifest.project.name) || pd.name,
+        created: (manifest && manifest.created) || null, complete: !!(manifest && manifest.complete),
+        sampleCount, samplesOk, bytes: (manifest && manifest.bytes) || 0, error, manifest });
+    }
+  }
+  out.sort((a, b) => String(b.created || '').localeCompare(String(a.created || '')));
+  return { base, snapshots: out };
+});
+ipcMain.handle('snapshots:restore', async (_e, { host, folder } = {}) => {
+  if (!stemHostOk(host)) throw new Error('bad host');
+  const base = path.resolve(SNAP_BASE()); const abs = path.resolve(String(folder || ''));
+  if (!abs.startsWith(base + path.sep)) throw new Error('snapshot folder is outside the snapshots directory');
+  const manifest = JSON.parse(fs.readFileSync(path.join(abs, 'manifest.json'), 'utf8'));
+  const remoteProject = manifest.project && manifest.project.file;
+  if (!/^\/[^\r\n\0]*$/.test(String(remoteProject || ''))) throw new Error('snapshot has no project file');
+  const results = []; const warnings = [];
+  for (const s of manifest.samples || []) {
+    if (!s || !s.ok || !s.local || !/^\/[^\r\n\0]*$/.test(String(s.remote || ''))) {
+      warnings.push('Sample not in this snapshot: ' + (s && s.remote || '?')); continue;
+    }
+    const localFile = path.resolve(abs, s.local);
+    if (!localFile.startsWith(abs + path.sep)) throw new Error('bad snapshot sample path');
+    try { await sshUploadFile(host, localFile, s.remote); results.push({ remote: s.remote, ok: true }); }
+    catch (e) {
+      const exists = await sshFileExists(host, s.remote);
+      if (exists) {
+        warnings.push('Could not overwrite ' + s.remote + ' (' + String(e.message || e).slice(0, 80) + '); existing file left in place.');
+        results.push({ remote: s.remote, ok: true, skipped: true });
+      } else {
+        return { ok: false, projectFile: remoteProject, results, warnings,
+          error: 'Could not restore sample ' + s.remote + ': ' + String(e.message || e).slice(0, 160) };
+      }
+    }
+  }
+  const localProject = path.join(abs, manifest.project.local || 'project.mxprj');
+  if (!path.resolve(localProject).startsWith(abs + path.sep)) throw new Error('bad snapshot project path');
+  await sshUploadFile(host, localProject, remoteProject);
+  results.push({ remote: remoteProject, ok: true });
+  return { ok: true, projectFile: remoteProject, results, warnings };
+});
+
 ipcMain.handle('shell:openPath', async (_e, p) => {
   const r = await shell.openPath(String(p || ''));
   return { ok: !r, error: r || null };

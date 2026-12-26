@@ -58,11 +58,14 @@ MCP_MANUAL = true after mcp:setUrl (header selector)
 | `kit:saveLibrary` / `kit:listLibrary` / `kit:readLibrary` | invoke | `~/Documents/Maschine Assistant/kits/*.kit` |
 | `fs:list` | invoke | `{path, parent, items:[{name, path, dir, size}]}`; audio extensions filter, hidden skipped |
 | `fav:get` / `fav:set` | invoke | favourites JSON in `app.getPath('userData')/favorites.json`; defaults Home, FL Samples (`~/Documents/Image-Line/Samples`), Downloads, Desktop |
-| `unit:upload` | invoke | spawn `/usr/bin/ssh -o BatchMode=yes root@<host> "mkdir -p … && cat > …"`, pipe local file to stdin |
+| `unit:upload` | invoke | atomic SSH upload: `cat > .<name>.part-*` → `mv` → best-effort chown; the old final file is untouched until the rename |
 | `stems:prepare` | invoke | make `~/Documents/Maschine Assistant/Stems/<project> <timestamp>/`, return the path |
 | `unit:ensureDir` / `unit:removeDir` | invoke | SSH `mkdir -p … && chmod 777` / `rm -rf` for the hidden remote stem directory |
 | `stems:fetch` | invoke | download each rendered WAV over SSH, trim the tail bar at the arrangement length, scan for clipping, rename |
-| `shell:openPath` | invoke | reveal an output folder from the Stems panel |
+| `snapshots:create` | invoke | download the current `.mxprj`, scan it plus `get_sampler` paths for samples, download them, write `manifest.json` |
+| `snapshots:list` | invoke | list local `Documents/Maschine Assistant/Snapshots` entries with manifests |
+| `snapshots:restore` | invoke | upload the snapshot samples then the project file to their original remote paths (atomic helper) |
+| `shell:openPath` | invoke | reveal an output folder from the Stems or Project tab |
 
 Permissions: `session.setPermissionRequestHandler` grants `midi` (and media) to the page so
 WebMIDI audition works in Electron.
@@ -78,6 +81,8 @@ Globals (classic script, hoisted helpers):
 - `AR` — arranger: groups, patterns per group, scenes, sections, selection, view, transport
   cache, follow timer/rAF; `stemModes` (group_id → `group`/`sounds`, persisted in
   `localStorage`), `bouncing`, `stemOut`.
+- `P` — project backup: current project summary, local snapshots, selection, auto-snapshot flag.
+- `Y` — synth: current parameter page, modulation result/range, perform settings.
 - `LB` — local browser (`listLocal`); `MB` — unit browser (`mProducts`, `mOpenProduct`,
   `mOpenBank`, `mOpenSub`, `browserSet` polls busy/scanning); `FAVS`.
 - `Y` — synth parameter page; `TOOLS` — tools list.
@@ -128,6 +133,26 @@ refuses while the song clips layer is on. See `docs/STEMS.md`.
    `set_parameter` polyphony (page 0), tune/type/envelope (page 1, by name + display).
 5. `save_group {path: "…/Maschine 2/Groups/<name>.mxgrp", overwrite:true}`; `rescan_library`.
 Serial. Failures accumulate into the status line; choke groups are noted as unsupported.
+
+### Project snapshots
+
+`projSnapshotNow()` first saves unsaved changes to the project's current file (a saved `.mxprj`
+is required), asks `get_sampler` for sample paths on every equipped sound, then main's
+`snapshots:create` downloads the `.mxprj`, scans it for absolute audio paths, merges in the
+sampled paths, downloads the samples and writes a manifest. `restoreSnapshot` uploads samples
+first (atomic temp+rename), then the project file; the renderer calls `load_project` with
+`discard_changes` after a confirmation. Auto-snapshot is a localStorage-backed checkbox and runs
+before `arrBounceStems` and `kitSendToMaschine`; it aborts the risky action if the snapshot is
+incomplete. See `docs/PROJECT.md`.
+
+### Modulation, parameter snapshots and telemetry
+
+`readSynth` now passes each parameter's own sparse `index` when writing, not the array position.
+`readMod` / `modAdd` / `modClear` operate on the focused pattern's modulation; the lane is an
+inline SVG. `readPerform` / `store_parameter_snapshot` / `recall_parameter_snapshot` /
+`delete_parameter_snapshot` and `set_perform_settings` back the parameter-snapshot controls.
+`telemetryTick()` polls `get_performance` and `get_master_routing` at 1 Hz for the footer and
+skips while disconnected, hidden or busy. See `docs/SYNTH.md`.
 
 ## Build & flags
 

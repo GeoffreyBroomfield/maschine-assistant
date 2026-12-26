@@ -44,6 +44,11 @@
   .split { display:grid; grid-template-columns: 320px 1fr; gap:12px; }
   .pill { font-size:11px; padding:1px 6px; border:1px solid var(--line); border-radius:8px; color:var(--dim); }
   #status { font-size:12px; color:var(--dim); }
+  #telemetry { display:flex; align-items:center; gap:14px; padding:5px 14px; border-top:1px solid var(--line); color:var(--dim); font-size:11px; flex:none; }
+  #telemetry b { color:var(--fg); font-weight:600; }
+  #telemetry .meter { width:90px; height:8px; border:1px solid var(--line); border-radius:2px; background:#0b0d0f; overflow:hidden; }
+  #telemetry .meter > i { display:block; height:100%; width:0; background:var(--ok); }
+  #telemetry .meter.hot > i { background:var(--bad); }
   .kitflex { display:flex; gap:14px; flex:1; min-height:0; align-items:stretch; }
   .browserpane.kitbrowser { width:clamp(240px, 20vw, 320px); flex:none; border-right:1px solid var(--line); padding-right:10px; }
   .bside-tabs { display:flex; align-items:center; gap:4px; margin-bottom:6px; flex:none; }
@@ -129,6 +134,10 @@
   .rowitem .ic .ico { width:15px; height:15px; }
   .rowitem .nm { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .rowitem .meta { color:var(--dim); font-size:12px; flex:none; }
+  .rowitem.snaprow { align-items:flex-start; }
+  .snapbody { display:flex; flex-direction:column; min-width:0; flex:1; gap:1px; }
+  .snapbody .nm { flex:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .snapbody .meta { flex:none; font-size:11px; }
   .favbar { display:flex; flex-wrap:wrap; gap:5px; margin-bottom:5px; }
   .favbtn { font-size:11px; padding:2px 8px; background:#20242a; border:1px solid var(--line); border-radius:10px; cursor:pointer; color:var(--fg); display:inline-flex; align-items:center; gap:4px; }
   .favbtn:hover { border-color:#3c424b; }
@@ -142,6 +151,9 @@
   .tag { display:inline-block; padding:0 5px; border:1px solid var(--line); border-radius:3px; color:var(--dim); font-size:11px; }
   .knobs { display:grid; grid-template-columns:repeat(auto-fill, minmax(160px, 1fr)); gap:10px; }
   .knob { border:1px solid var(--line); border-radius:4px; background:var(--panel); padding:8px; }
+  #synth { overflow:auto; padding-right:4px; }
+  .modlane { width:100%; height:70px; margin:6px 0; background:#0b0d0f; border:1px solid var(--line); border-radius:4px; }
+  .modlane svg { display:block; width:100%; height:100%; }
   .knob .n { font-size:12px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .knob .v { font-size:13px; color:var(--fg); margin:4px 0; }
   .knob input[type=range] { width:100%; }
@@ -166,6 +178,7 @@
   <button data-tab="arranger" data-ico="layers">Arranger</button>
   <button data-tab="kit" class="active" data-ico="grid">Kit</button>
   <button data-tab="synth" data-ico="wave">Synth</button>
+  <button data-tab="project" data-ico="save">Project</button>
   <button data-tab="tools" data-ico="sliders">Tools</button>
 </nav>
 <main>
@@ -393,6 +406,87 @@
   <div class="hint" id="y-title">Focused sound's plug-in parameters. Values follow the unit while this tab is open;
     turning a slider here calls set_parameters.</div>
   <div id="y-knobs" class="knobs"></div>
+  <div class="hint" style="margin-top:12px">Modulation — steps for one parameter in the focused
+    pattern. This is pattern modulation, not a song-length automation lane.</div>
+  <div class="row">
+    <label class="muted" data-ico="sliders">Parameter</label>
+    <select id="y-mod-param" style="min-width:220px"></select>
+    <button id="y-mod-read" data-ico="eye">Read modulation</button>
+    <button id="y-mod-clear" data-ico="minus" disabled>Clear modulator</button>
+    <span class="muted" id="y-mod-msg"></span>
+  </div>
+  <div class="row">
+    <label class="muted">Position</label><input id="y-mod-pos" type="number" min="0" step="120" value="0" style="width:90px">
+    <label class="muted">Value</label><input id="y-mod-val" type="number" min="-1" max="1" step="0.01" value="0" style="width:90px">
+    <button id="y-mod-add" data-ico="plus">Add step</button>
+    <span class="muted">Value is added to the parameter's normalised value.</span>
+  </div>
+  <div class="modlane" id="y-mod-lane"></div>
+  <div class="out" id="y-mod-out" style="max-height:130px">No modulation read.</div>
+
+  <div class="hint" style="margin-top:14px">Parameter snapshots — store every parameter in
+    the project on a pad; recall with or without morphing.</div>
+  <div class="row">
+    <button id="y-perf-read" data-ico="eye">Read perform</button>
+    <label class="muted">Index</label><input id="y-perf-index" type="number" min="0" max="63" value="0" style="width:64px">
+    <label class="muted"><input type="checkbox" id="y-perf-replace"> replace</label>
+    <button id="y-perf-store" data-ico="save">Store</button>
+    <button id="y-perf-recall" data-ico="play">Recall</button>
+    <button id="y-perf-del" data-ico="minus">Delete</button>
+    <span class="muted" id="y-perf-msg"></span>
+  </div>
+  <div class="row">
+    <label class="muted"><input type="checkbox" id="y-perf-morphing"> morph</label>
+    <select id="y-perf-morph-time" title="morph time">
+      <option value="1/2 bar">1/2 bar</option><option value="1 bar">1 bar</option><option value="2 bars">2 bars</option>
+      <option value="4 bars">4 bars</option><option value="8 bars">8 bars</option><option value="16 bars">16 bars</option>
+    </select>
+    <select id="y-perf-morph-mode" title="morph mode">
+      <option value="travel">travel</option><option value="target">target</option>
+    </select>
+    <select id="y-perf-morph-grid" title="morph grid">
+      <option value="1/8">1/8</option><option value="1/4">1/4</option><option value="1/2">1/2</option><option value="1 bar">1 bar</option>
+    </select>
+    <label class="muted">Perform grid</label>
+    <select id="y-perf-grid" title="perform grid">
+      <option value="off">off</option><option value="bar">bar</option><option value="half">half</option>
+      <option value="quarter">quarter</option><option value="eighth">eighth</option><option value="sixteenth">sixteenth</option>
+      <option value="scene">scene</option>
+    </select>
+    <label class="muted"><input type="checkbox" id="y-perf-retrigger"> retrigger</label>
+    <button id="y-perf-read2" data-ico="refresh">Reload</button>
+  </div>
+  <div class="out" id="y-perf-out" style="max-height:110px">No performance settings read.</div>
+</section>
+
+<section id="project">
+  <div class="row">
+    <label class="muted" data-ico="save">Project</label>
+    <span class="pill" id="p-name">—</span>
+    <span class="muted" id="p-file" style="max-width:42vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+    <span class="pill" id="p-mod"></span>
+    <button id="p-refresh" data-ico="refresh">Refresh</button>
+    <span class="spacer"></span>
+    <button id="p-snapshot" class="pri" data-ico="save">Snapshot now</button>
+    <button id="p-open-base" data-ico="library">Snapshots folder</button>
+    <span class="muted" id="p-msg"></span>
+  </div>
+  <div class="row" style="margin-bottom:4px"><label class="muted"><input type="checkbox" id="p-auto"> auto-snapshot before Send to Maschine and Bounce Stems</label></div>
+  <div class="hint" id="p-hint">Snapshots copy the open .mxprj and every sample it references into
+    Documents/Maschine Assistant/Snapshots. The project must have a file on the unit first; Snapshot
+    now saves unsaved changes to that current file before copying. Restore writes the samples back
+    first, then the project, then reloads it.</div>
+  <div class="split">
+    <div class="list" id="p-snaplist" style="max-height:64vh"></div>
+    <div>
+      <div class="out" id="p-detail">Select a snapshot.</div>
+      <div class="row" style="margin-top:8px">
+        <button id="p-restore" class="pri" data-ico="upload" disabled>Restore selected</button>
+        <button id="p-open-sel" data-ico="library" disabled>Open snapshot folder</button>
+        <span class="muted" id="p-detail-msg"></span>
+      </div>
+    </div>
+  </div>
 </section>
 
 <section id="tools">
@@ -412,6 +506,15 @@
 </section>
 
 </main>
+<footer id="telemetry">
+  <span id="t-engine">engine —</span>
+  <span>CPU <b id="t-cpu">—</b></span>
+  <span>overloads <b id="t-over">—</b></span>
+  <span class="meter" id="t-meter-box" title="master peak"><i id="t-meter"></i></span>
+  <span id="t-db">— dB</span>
+  <span class="spacer"></span>
+  <span id="t-updated"></span>
+</footer>
 <script>
 const $ = (id) => document.getElementById(id);
 let TOOLS = [], selectedS = -1, selectedSIdx = null;
@@ -429,6 +532,7 @@ function say(id, text) { $(id).textContent = text; }
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
 /* ---------- health ---------- */
+let CONNECTED = false;
 async function health() {
   try {
     let d;
@@ -440,8 +544,9 @@ async function health() {
       if (opt) $('mcp-sel').value = d.url;
     }
     $('dot').className = 'dot ' + (d.ok ? 'on' : 'off');
+    CONNECTED = !!d.ok;
     $('status').textContent = d.ok ? `connected — ${d.app.product} ${d.app.version}` : 'unreachable';
-  } catch (e) { $('dot').className = 'dot off'; $('status').textContent = 'unreachable'; }
+  } catch (e) { CONNECTED = false; $('dot').className = 'dot off'; $('status').textContent = 'unreachable'; }
 }
 $('recheck').onclick = health;
 if ($('mcp-sel')) {
@@ -452,6 +557,44 @@ if ($('mcp-sel')) {
   };
 }
 
+/* ---------- low-rate master meter + CPU footer ---------- */
+const TELEM = { busy: false, started: false };
+function updateTelemetry(perf, mr) {
+  const cpu = Number(perf.cpu_load_percent);
+  $('t-cpu').textContent = Number.isFinite(cpu) ? cpu.toFixed(1) + '%' : '—';
+  $('t-over').textContent = perf.audio_overload_count != null ? String(perf.audio_overload_count) : '—';
+  $('t-engine').textContent = perf.audio_engine_active === false ? 'engine off' : 'engine on';
+  const lvl = Number(mr.meter_level) || 0;
+  const db = lvl > 0 ? 20 * Math.log10(lvl) : -Infinity;
+  $('t-db').textContent = (!Number.isFinite(db) || lvl < 1e-7) ? '−∞ dB' : db.toFixed(1) + ' dB';
+  const pct = Number.isFinite(db) ? Math.max(0, Math.min(100, (db + 60) / 60 * 100)) : 0;
+  $('t-meter').style.width = pct.toFixed(1) + '%';
+  $('t-meter-box').classList.toggle('hot', lvl >= 1);
+  $('t-updated').textContent = 'master meter · ' + new Date().toLocaleTimeString();
+}
+async function telemetryTick() {
+  if (TELEM.busy || !CONNECTED || document.hidden) return;
+  if (P.busy || AR.bouncing) return;
+  TELEM.busy = true;
+  try {
+    const perf = await call('get_performance', {});
+    const mr = await call('get_master_routing', {});
+    updateTelemetry(perf, mr);
+  } catch (e) {
+    CONNECTED = false;
+    $('t-engine').textContent = 'offline';
+    $('t-cpu').textContent = '—'; $('t-over').textContent = '—'; $('t-db').textContent = '— dB';
+    $('t-meter').style.width = '0%';
+    $('t-updated').textContent = '';
+  } finally { TELEM.busy = false; }
+}
+function telemetryStart() {
+  if (TELEM.started) return;
+  TELEM.started = true;
+  telemetryTick();
+  setInterval(telemetryTick, 1000);
+}
+
 /* ---------- tabs ---------- */
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   if (b.dataset.tab !== 'arranger' && AR.follow) arrStopFollow();
@@ -459,7 +602,8 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('section').forEach(x => x.classList.remove('active'));
   b.classList.add('active'); $(b.dataset.tab).classList.add('active');
   if (b.dataset.tab === 'roll') requestAnimationFrame(resizeCanvases);
-  if (b.dataset.tab === 'synth') readSynth();
+  if (b.dataset.tab === 'synth') { readSynth(); readPerform(); }
+  if (b.dataset.tab === 'project') projLoad();
   if (b.dataset.tab === 'kit') requestAnimationFrame(layoutKitStage);
   if (b.dataset.tab === 'arranger') arrLoad();
 });
@@ -1395,7 +1539,7 @@ $('r-commit').onclick = async () => {
 };
 
 /* ---------- synth parameter panel ---------- */
-let Y = {params: []};
+let Y = {params: [], mod: null, modRange: 0, perf: null, lastCtx: ''};
 async function readSynth() {
   try {
     const level = $('y-level').value;
@@ -1408,6 +1552,7 @@ async function readSynth() {
     say('y-title', `page ${pg.index ?? '?'} · ${pg.name || ''} · ${(pg.parameters || []).length} parameters`);
     Y.params = pg.parameters || [];
     renderKnobs();
+    syncModParams();
     say('y-msg', '');
   } catch (e) { say('y-msg', 'error: ' + e.message); }
 }
@@ -1423,7 +1568,7 @@ function renderKnobs() {
     inp.oninput = () => {
       const val = +inp.value; $('yv-' + i).textContent = val.toFixed(3);
       const level = $('y-level').value;
-      const args = {level, parameters: [{page_index: +$('y-page').value, parameter_index: i, value: val}]};
+      const args = {level, parameters: [{page_index: +$('y-page').value, parameter_index: (p.index != null ? p.index : i), value: val}]};
       if (level === 'sound') args.slot_index = +$('y-slot').value;
       call('set_parameters', args).catch(e => say('y-msg', 'error: ' + e.message));
     };
@@ -1438,9 +1583,342 @@ setInterval(() => {
   if (!document.getElementById('synth').classList.contains('active')) return;
   if (!$('y-follow').checked) return;
   const ae = document.activeElement;
-  if (ae && ae.tagName === 'INPUT' && ae.type === 'range') return;
+  if (ae && ['INPUT', 'SELECT', 'TEXTAREA'].includes(ae.tagName) && document.getElementById('synth').contains(ae)) return;
   readSynth();
 }, 1500);
+
+
+/* ---------- modulation + parameter snapshots (Synth tab) ---------- */
+function modCtx() { return [$('y-level').value, $('y-slot').value, $('y-page').value].join('|'); }
+function syncModParams() {
+  const sel = $('y-mod-param'); if (!sel) return;
+  const opts = (Y.params || []).filter(p => p.automatable);
+  const prev = sel.value;
+  sel.innerHTML = '';
+  if (!opts.length) {
+    const o = document.createElement('option'); o.value = ''; o.textContent = 'no automatable parameters'; sel.appendChild(o); sel.disabled = true;
+  } else {
+    sel.disabled = false;
+    opts.forEach(p => {
+      const o = document.createElement('option');
+      o.value = String(p.index != null ? p.index : 0);
+      o.textContent = (p.index != null ? p.index + ' · ' : '') + (p.name || 'param');
+      sel.appendChild(o);
+    });
+    if (opts.some(p => String(p.index) === prev)) sel.value = prev;
+  }
+  if (Y.mod && Y.mod._ctx !== modCtx()) { Y.mod = null; Y.modRange = 0; }
+  $('y-mod-read').disabled = !opts.length;
+  $('y-mod-add').disabled = !opts.length;
+  $('y-mod-clear').disabled = !(Y.mod && Y.mod.has_modulator);
+  renderMod();
+}
+async function readModLength(r) {
+  let len = 0;
+  try {
+    if (r.group_index != null) {
+      const p = await call('list_patterns', { group_index: r.group_index });
+      const pat = (p.patterns || []).find(x => x.index === p.focused_pattern_index) || (p.patterns || [])[0];
+      if (pat) len = pat.length_ticks || 0;
+    }
+  } catch (e) {}
+  if (!len) {
+    const max = Math.max(0, ...(r.steps || []).map(s => s.position_ticks || 0));
+    len = Math.max(3840, max + 960);
+  }
+  Y.modRange = len;
+}
+function renderMod() {
+  const lane = $('y-mod-lane'); if (!lane) return;
+  if (!Y.mod) {
+    lane.innerHTML = ''; say('y-mod-out', 'No modulation read.'); $('y-mod-clear').disabled = true; return;
+  }
+  const r = Y.mod, p = r.parameter || {}, steps = r.steps || [];
+  let t = (p.name || 'parameter') + ' · ' + (r.module || '?') + ' — ' + (r.has_modulator ? 'modulator' : 'no modulator') + ' · ' + steps.length + ' step(s)\n';
+  steps.forEach(s => { t += '  tick ' + s.position_ticks + ': ' + s.value + (s.end_value != null ? ' → ' + s.end_value : '') + '\n'; });
+  say('y-mod-out', t);
+  $('y-mod-clear').disabled = !r.has_modulator;
+  const len = Math.max(1, Y.modRange || 3840);
+  const W = 600, H = 70, mid = H / 2;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">`;
+  svg += `<line x1="0" y1="${mid}" x2="${W}" y2="${mid}" stroke="#2a2d33"/>`;
+  for (let b = 1; b <= 3; b++) svg += `<line x1="${W * b / 4}" y1="0" x2="${W * b / 4}" y2="${H}" stroke="#202329"/>`;
+  for (const s of steps) {
+    const x = Math.max(0, Math.min(1, (s.position_ticks || 0) / len)) * W;
+    const y = mid - Math.max(-1, Math.min(1, s.value || 0)) * (mid - 8);
+    svg += `<line x1="${x}" y1="${mid}" x2="${x}" y2="${y}" stroke="#d98a3a" stroke-width="1"/>`;
+    svg += `<circle cx="${x}" cy="${y}" r="3" fill="#d98a3a"/>`;
+  }
+  svg += `<text x="4" y="12" fill="#8b9099" font-size="10">0</text><text x="${W - 6}" y="12" fill="#8b9099" font-size="10" text-anchor="end">${len} ticks</text></svg>`;
+  lane.innerHTML = svg;
+}
+async function readMod() {
+  const sel = $('y-mod-param'); if (!sel || sel.value === '') { say('y-mod-msg', 'choose a parameter'); return; }
+  const level = $('y-level').value;
+  const args = { level, page_index: +$('y-page').value, parameter_index: +sel.value };
+  if (level === 'sound') args.slot_index = +$('y-slot').value;
+  try {
+    say('y-mod-msg', 'reading…');
+    const r = await call('get_modulation', args);
+    r._ctx = modCtx();
+    Y.mod = r;
+    await readModLength(r);
+    renderMod();
+    say('y-mod-msg', '');
+  } catch (e) { say('y-mod-msg', 'error: ' + e.message); }
+}
+async function modAdd() {
+  const sel = $('y-mod-param'); if (!sel || sel.value === '') { say('y-mod-msg', 'choose a parameter'); return; }
+  const level = $('y-level').value;
+  if (level === 'master') { say('y-mod-msg', 'modulation is per sound or group pattern'); return; }
+  const pos = Math.round(Number($('y-mod-pos').value));
+  const val = Number($('y-mod-val').value);
+  if (!Number.isFinite(pos) || pos < 0) { say('y-mod-msg', 'position must be a tick ≥ 0'); return; }
+  if (!Number.isFinite(val) || val < -1 || val > 1) { say('y-mod-msg', 'value must be between −1 and 1'); return; }
+  const args = { level, page_index: +$('y-page').value, parameter_index: +sel.value, steps: [{ position_ticks: pos, value: val }] };
+  if (level === 'sound') args.slot_index = +$('y-slot').value;
+  try {
+    await call('add_modulation', args);
+    await readMod();
+    say('y-mod-msg', 'step added');
+  } catch (e) { say('y-mod-msg', 'error: ' + e.message); }
+}
+async function modClear() {
+  const sel = $('y-mod-param'); if (!sel || sel.value === '') return;
+  if (!confirm('Remove this parameter\'s modulator and all of its modulation steps in every pattern?')) return;
+  const level = $('y-level').value;
+  if (level === 'master') { say('y-mod-msg', 'modulation is per sound or group pattern'); return; }
+  const args = { level, page_index: +$('y-page').value, parameter_index: +sel.value };
+  if (level === 'sound') args.slot_index = +$('y-slot').value;
+  try {
+    await call('clear_modulation', args);
+    await readMod();
+    say('y-mod-msg', 'modulator cleared');
+  } catch (e) { say('y-mod-msg', 'error: ' + e.message); }
+}
+function renderPerform() {
+  if (!Y.perf) { say('y-perf-out', 'No performance settings read.'); return; }
+  const r = Y.perf;
+  $('y-perf-morphing').checked = !!r.morphing;
+  if (r.morph_time) $('y-perf-morph-time').value = r.morph_time;
+  if (r.morph_mode) $('y-perf-morph-mode').value = r.morph_mode;
+  if (r.morph_grid) $('y-perf-morph-grid').value = r.morph_grid;
+  if (r.perform_grid) $('y-perf-grid').value = r.perform_grid;
+  $('y-perf-retrigger').checked = !!r.retrigger;
+  if (r.focused_snapshot != null && (!document.activeElement || document.activeElement.id !== 'y-perf-index')) {
+    $('y-perf-index').value = r.focused_snapshot;
+  }
+  let t = 'Focused snapshot: ' + (r.focused_snapshot != null ? r.focused_snapshot : '—') + ' · bank ' + (r.focused_snapshot_bank != null ? r.focused_snapshot_bank : '—') + ' · banks ' + (r.snapshot_bank_count != null ? r.snapshot_bank_count : '—') + '\n';
+  t += 'Morph: ' + (r.morphing ? 'on' : 'off') + ' · ' + (r.morph_time || '—') + ' · ' + (r.morph_mode || '—') + ' · grid ' + (r.morph_grid || '—') + '\n';
+  t += 'Perform grid: ' + (r.perform_grid || '—') + ' · retrigger ' + (r.retrigger ? 'on' : 'off') + '\n';
+  t += 'Snapshots: ' + ((r.snapshots || []).length ? r.snapshots.map(s => 'bank ' + s.bank + ' pad ' + s.pad + ' (index ' + s.index + ')').join(', ') : 'none') + '\n';
+  say('y-perf-out', t);
+}
+async function readPerform() {
+  try { const r = await call('get_perform_settings', {}); Y.perf = r; renderPerform(); say('y-perf-msg', ''); }
+  catch (e) { say('y-perf-msg', 'error: ' + e.message); }
+}
+async function setPerform(patch) {
+  try {
+    const r = await call('set_perform_settings', patch);
+    Y.perf = r; renderPerform(); say('y-perf-msg', 'updated');
+  } catch (e) { say('y-perf-msg', 'error: ' + e.message); }
+}
+async function perfIndexCheck() {
+  const idx = Math.trunc(Number($('y-perf-index').value));
+  if (!Number.isFinite(idx) || idx < 0 || idx > 63) throw new Error('index must be 0–63');
+  return idx;
+}
+async function perfStore() {
+  try {
+    const idx = await perfIndexCheck();
+    const r = await call('store_parameter_snapshot', { index: idx, replace: $('y-perf-replace').checked });
+    Y.perf = r; renderPerform(); say('y-perf-msg', 'stored snapshot ' + idx);
+  } catch (e) { say('y-perf-msg', 'error: ' + e.message); }
+}
+async function perfRecall() {
+  try {
+    const idx = await perfIndexCheck();
+    await call('recall_parameter_snapshot', { index: idx });
+    await readPerform();
+    say('y-perf-msg', 'recalled snapshot ' + idx);
+    setTimeout(readSynth, 300);
+  } catch (e) { say('y-perf-msg', 'error: ' + e.message); }
+}
+async function perfDelete() {
+  try {
+    const idx = await perfIndexCheck();
+    const r = await call('delete_parameter_snapshot', { index: idx });
+    Y.perf = r; renderPerform(); say('y-perf-msg', 'deleted snapshot ' + idx);
+  } catch (e) { say('y-perf-msg', 'error: ' + e.message); }
+}
+$('y-mod-param').onchange = () => { Y.mod = null; Y.modRange = 0; renderMod(); };
+$('y-mod-read').onclick = readMod;
+$('y-mod-add').onclick = modAdd;
+$('y-mod-clear').onclick = modClear;
+$('y-perf-read').onclick = readPerform;
+$('y-perf-read2').onclick = readPerform;
+$('y-perf-store').onclick = perfStore;
+$('y-perf-recall').onclick = perfRecall;
+$('y-perf-del').onclick = perfDelete;
+$('y-perf-morphing').onchange = () => setPerform({ morphing: $('y-perf-morphing').checked });
+$('y-perf-morph-time').onchange = () => setPerform({ morph_time: $('y-perf-morph-time').value });
+$('y-perf-morph-mode').onchange = () => setPerform({ morph_mode: $('y-perf-morph-mode').value });
+$('y-perf-morph-grid').onchange = () => setPerform({ morph_grid: $('y-perf-morph-grid').value });
+$('y-perf-grid').onchange = () => setPerform({ perform_grid: $('y-perf-grid').value });
+$('y-perf-retrigger').onchange = () => setPerform({ retrigger: $('y-perf-retrigger').checked });
+
+
+/* ---------- project snapshots (local backup / restore) ---------- */
+const P = { project: null, snapshots: [], sel: null, base: null, busy: false, auto: localStorage.getItem('ma-auto-snapshot') === '1' };
+function fmtBytes(n) {
+  n = Number(n) || 0;
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+  if (n < 1024 * 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
+  return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+}
+function fmtWhen(iso) {
+  if (!iso) return 'unknown date';
+  const d = new Date(iso); return isNaN(d.getTime()) ? String(iso) : d.toLocaleString();
+}
+function fmtShortWhen(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso); if (isNaN(d.getTime())) return String(iso).slice(0, 16);
+  const p = n => String(n).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function projRender() {
+  const p = P.project;
+  say('p-name', p ? (p.name || 'Untitled') : '—');
+  say('p-file', p ? (p.file || 'not saved (no .mxprj file)') : '—');
+  say('p-mod', p ? (p.modified ? 'unsaved changes' : 'saved') : '');
+  const list = $('p-snaplist'); list.innerHTML = '';
+  if (!P.snapshots.length) list.innerHTML = '<div class="rowitem muted">no snapshots yet</div>';
+  for (const s of P.snapshots) {
+    const d = document.createElement('div');
+    d.className = 'rowitem snaprow' + (s.folder === P.sel ? ' sel' : '');
+    const bits = [fmtShortWhen(s.created), s.samplesOk + '/' + s.sampleCount + ' samples', fmtBytes(s.bytes)];
+    if (s.error) bits.push('invalid');
+    else if (!s.complete) bits.push('incomplete');
+    d.innerHTML = `<span class="ic">${svgIcon('save')}</span><span class="snapbody"><span class="nm">${esc(s.projectName)}</span><span class="meta">${esc(bits.join(' · '))}</span></span>`;
+    d.onclick = () => { P.sel = s.folder; projRender(); };
+    list.appendChild(d);
+  }
+  const selected = P.snapshots.find(s => s.folder === P.sel);
+  $('p-restore').disabled = !!P.busy || !selected;
+  $('p-open-sel').disabled = !selected;
+  $('p-open-base').disabled = !P.base;
+  if (selected) {
+    const m = selected.manifest || {};
+    let t = '';
+    if (selected.error) t = 'Invalid snapshot: ' + selected.error;
+    else {
+      t += 'Project: ' + (m.project && m.project.name || selected.projectName) + '\n';
+      t += 'Copied from: ' + (m.project && m.project.file || '—') + '\n';
+      t += 'Created: ' + fmtWhen(selected.created) + '\n';
+      t += 'Status: ' + (selected.complete ? 'complete' : 'INCOMPLETE') + '\n';
+      t += 'Samples: ' + selected.samplesOk + '/' + selected.sampleCount + ' available\n';
+      t += 'Local folder: ' + selected.folder + '\n';
+      if (m.samples && m.samples.length) {
+        t += '\nSample manifest:\n';
+        m.samples.slice(0, 80).forEach(x => { t += (x.ok ? 'ok  ' : 'MISSING ') + x.remote + '\n'; });
+        if (m.samples.length > 80) t += '… ' + (m.samples.length - 80) + ' more\n';
+      }
+    }
+    say('p-detail', t);
+  } else {
+    say('p-detail', 'Select a snapshot.');
+  }
+}
+async function projLoad() {
+  if (!(window.maschine && window.maschine.listSnapshots)) { say('p-msg', 'snapshots need the desktop app'); return; }
+  try {
+    const r = await window.maschine.listSnapshots();
+    P.base = r.base; P.snapshots = r.snapshots || [];
+  } catch (e) { P.snapshots = []; say('p-msg', 'snapshot list: ' + e.message); }
+  try { P.project = await call('get_project', {}); }
+  catch (e) { P.project = null; say('p-msg', 'project: ' + e.message); }
+  if (P.sel && !P.snapshots.some(s => s.folder === P.sel)) P.sel = null;
+  if (!P.sel && P.snapshots.length) P.sel = P.snapshots[0].folder;
+  projRender();
+}
+async function projectSamplePaths() {
+  const out = new Set();
+  const gs = (await call('list_groups', {})).groups || [];
+  for (const g of gs) {
+    let ss = [];
+    try { ss = (await call('list_sounds', { group_index: g.index })).sounds || []; } catch (e) { continue; }
+    for (const s of ss) {
+      if (!s.modules || !s.modules.length) continue;
+      try {
+        const r = await call('get_sampler', { group_index: g.index, sound_index: s.index });
+        if (r.sampler && r.sampler.zones) for (const z of r.sampler.zones) if (z.sample_path) out.add(z.sample_path);
+        if (r.audio_module && r.audio_module.sample_path) out.add(r.audio_module.sample_path);
+      } catch (e) {}
+    }
+  }
+  return [...out];
+}
+async function createProjectSnapshot(progress) {
+  const host = kitUnitHost();
+  if (!host) throw new Error('no Maschine+ host — connect first');
+  if (!(window.maschine && window.maschine.createSnapshot)) throw new Error('snapshots need the desktop app');
+  const p = await call('get_project', {});
+  if (!p.file) throw new Error('Save the project once on the unit first; this copies the saved .mxprj.');
+  if (p.modified) { if (progress) progress('saving project…'); await call('save_project', { path: p.file, overwrite: true }); }
+  if (progress) progress('scanning samples…');
+  const extraSamples = await projectSamplePaths();
+  if (progress) progress('copying project and ' + extraSamples.length + ' seen samples…');
+  return await window.maschine.createSnapshot({ host, projectFile: p.file, projectName: p.name,
+    extraSamples, info: { tempo: p.tempo, group_count: p.group_count } });
+}
+function autoSnapshotOn() { return P.auto || localStorage.getItem('ma-auto-snapshot') === '1'; }
+async function projSnapshotNow() {
+  if (P.busy) return;
+  if (!(window.maschine && window.maschine.createSnapshot)) { say('p-msg', 'snapshots need the desktop app'); return; }
+  P.busy = true; projRender(); say('p-msg', 'reading project…');
+  try {
+    const r = await createProjectSnapshot(t => say('p-msg', t));
+    P.sel = r.folder;
+    say('p-msg', r.manifest.complete ? 'snapshot saved' : 'snapshot saved — some samples are missing');
+    P.busy = false;
+    await projLoad();
+  } catch (e) { say('p-msg', 'snapshot error: ' + String(e.message || e)); P.busy = false; projRender(); }
+}
+async function projRestore() {
+  if (P.busy) return;
+  const s = P.snapshots.find(x => x.folder === P.sel);
+  if (!s) return;
+  if (!(window.maschine && window.maschine.restoreSnapshot)) { say('p-msg', 'restore needs the desktop app'); return; }
+  let p = null; try { p = await call('get_project', {}); } catch (e) {}
+  const msg = 'Restore the snapshot from ' + fmtWhen(s.created) + '?\n\n' +
+    (p && p.modified ? 'The open project has unsaved changes. They will be discarded.\n\n' : '') +
+    'The snapshot samples are written back first, then the project file, then the project is reloaded.';
+  if (!confirm(msg)) return;
+  P.busy = true; projRender(); say('p-detail-msg', 'restoring files…');
+  try {
+    const host = kitUnitHost();
+    if (!host) throw new Error('no Maschine+ host — connect first');
+    const r = await window.maschine.restoreSnapshot({ host, folder: s.folder });
+    if (!r.ok) throw new Error(r.error || 'restore failed');
+    say('p-detail-msg', 'files restored; loading project…');
+    await call('load_project', { path: r.projectFile, discard_changes: true });
+    P.busy = false;
+    await projLoad();
+    say('p-msg', 'restored' + (r.warnings && r.warnings.length ? ' with warnings: ' + r.warnings.join('; ') : ' snapshot'));
+  } catch (e) {
+    say('p-detail-msg', 'restore error: ' + String(e.message || e));
+    P.busy = false; projRender();
+  }
+}
+$('p-refresh').onclick = projLoad;
+$('p-auto').checked = P.auto;
+$('p-auto').onchange = e => { P.auto = e.target.checked; try { localStorage.setItem('ma-auto-snapshot', P.auto ? '1' : '0'); } catch (e2) {} };
+$('p-snapshot').onclick = projSnapshotNow;
+$('p-restore').onclick = projRestore;
+$('p-open-base').onclick = async () => { if (P.base && window.maschine && window.maschine.openPath) await window.maschine.openPath(P.base); };
+$('p-open-sel').onclick = async () => { if (P.sel && window.maschine && window.maschine.openPath) await window.maschine.openPath(P.sel); };
 
 
 /* ====================================================================
@@ -1609,6 +2087,13 @@ async function kitSendToMaschine() {
   catch (e) { say('k-msg', 'Maschine+ unreachable — check the endpoint (WiFi/USB)'); return; }
   const host = kitUnitHost();
   if (!host) { say('k-msg', 'no unit host'); return; }
+  if (autoSnapshotOn()) {
+    say('k-msg', 'snapshotting project…');
+    try {
+      const s = await createProjectSnapshot();
+      if (!s.manifest.complete) throw new Error('snapshot incomplete — ' + s.manifest.samples.filter(x => !x.ok).length + ' sample(s) missing');
+    } catch (e) { say('k-msg', 'auto-snapshot failed: ' + String(e.message || e)); return; }
+  }
   const notes = [];
   const safeKit = kitSafeName(KIT.name);
   const bankDir = `/run/media/mmcblk0p1/Native Instruments/User Content/${safeKit}`;
@@ -1910,6 +2395,13 @@ async function arrBounceStems() {
   const origin = { view: 'idea_space', section: null, scene: null, group: null, sound: null };
 
   try {
+    if (autoSnapshotOn()) {
+      stemStatus('Snapshotting project…');
+      try {
+        const s = await createProjectSnapshot();
+        if (!s.manifest.complete) throw new Error('snapshot incomplete — ' + s.manifest.samples.filter(x => !x.ok).length + ' sample(s) missing');
+      } catch (e) { throw new Error('Auto-snapshot failed: ' + String(e.message || e)); }
+    }
     const project = await call('get_project', {});
     const groups = (await call('list_groups', {})).groups || [];
     const arrState = await call('get_arranger', {});
@@ -2354,7 +2846,7 @@ function arrBind() {
 }
 
 /* ---------- boot ---------- */
-loadStemModes(); injectIcons(); health(); loadRollGroups(); loadTools(); initScaleUI(); initMIDI(); kitBind(); renderKit(); kitSettings(); refreshKitLibrary(); setTimeout(layoutKitStage, 60); loadFavorites(); listLocal(''); mProducts(); arrBind();
+loadStemModes(); injectIcons(); health(); telemetryStart(); loadRollGroups(); loadTools(); initScaleUI(); initMIDI(); kitBind(); renderKit(); kitSettings(); refreshKitLibrary(); setTimeout(layoutKitStage, 60); loadFavorites(); listLocal(''); mProducts(); arrBind();
 $('midi-reload').onclick = initMIDI;
 setTimeout(resizeCanvases, 50);
 const tabParam = new URLSearchParams(location.search).get('tab');

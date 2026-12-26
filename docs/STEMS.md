@@ -48,7 +48,9 @@ The project also needs:
   Maschine). The app downloads the rendered files over SSH.
 
 The macro stops the transport if it is playing. Save the project first if you have something
-to lose: the macro adds temporary items and undo steps to the open project.
+to lose: the macro adds temporary items and undo steps to the open project. The **Project** tab's
+auto-snapshot checkbox can take a local project/sample snapshot before each bounce; see
+[PROJECT.md](PROJECT.md).
 
 ## Steps
 

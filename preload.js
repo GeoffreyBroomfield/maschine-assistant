@@ -25,4 +25,7 @@ contextBridge.exposeInMainWorld('maschine', {
   removeUnitDir: (host, dir) => ipcRenderer.invoke('unit:removeDir', { host, dir }),
   fetchStems: (cfg) => ipcRenderer.invoke('stems:fetch', cfg),
   openPath: (p) => ipcRenderer.invoke('shell:openPath', p),
+  createSnapshot: (cfg) => ipcRenderer.invoke('snapshots:create', cfg),
+  listSnapshots: () => ipcRenderer.invoke('snapshots:list'),
+  restoreSnapshot: (cfg) => ipcRenderer.invoke('snapshots:restore', cfg),
 });

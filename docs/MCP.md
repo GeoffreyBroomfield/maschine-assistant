@@ -188,3 +188,54 @@ Attack 5 ms, Hold 150 ms, Decay 200 ms, `MA App Parity.mxgrp` saved.
   its scene, then focus the pattern.
 - `create_pattern` puts the new pattern in the focused scene (or the focused section's scene
   in the Timeline), so the flatten macro creates a dedicated unreferenced scene first.
+
+
+## Project save / load and backups (measured 2026-12-26)
+
+- `save_project {path, overwrite}` **changes the open project's file path and name** when it is
+  given a different path. Saving to the current path is an in-place save. `get_project.file` can
+  be null for a new project.
+- `save_project_with_samples` writes the project and a `"<basename> Samples"` folder next to it
+  and returns `samples_folder`. It also repoints the open project's sample references at those
+  copies. That is useful for a self-contained project, but it is an invasive way to take a
+  backup; the Project tab uses plain `save_project` and copies the referenced sample paths.
+- A `.mxprj` is binary, not XML/JSON, but it contains absolute sample paths as plain strings. A
+  regex over the file found `/tmp/ma-snap-test Samples/Kick 8-Ball 1.wav`, matching
+  `get_sampler`'s zone path. The Project tab merges that scan with every sound's `get_sampler`
+  sample paths and stores a manifest.
+- `load_project {path, discard_changes}` loads a `.mxprj`. It fails while the open project has
+  unsaved changes unless `discard_changes` is passed. Loading the same content from a copy
+  returned new group and pattern ids; the sample path still pointed to the path recorded in the
+  file (absolute), not the copy location. Restore therefore writes samples and the project back
+  to their original paths.
+- The SD card mount at `/run/media/mmcblk0p1` **does not support `chown`** (`Operation not
+  permitted`). Files created there by root are `root:disk` and group-writable; `ni-maschine` (uid 808, gid 808) is also a
+  member of `disk` (gid 6). After restoring a project file as root, an
+  MCP `save_project` to that path still succeeded.
+- Atomic upload used by Send/restore: write `.name.part-<ts>-<rand>` in the same directory,
+  `mv -f` to the final name, best-effort `chown`. A failed upload leaves the previous file
+  intact; a successful test left no `.part-*` file.
+
+## Modulation, parameter snapshots and performance (measured 2026-12-26)
+
+- `get_parameters` pages can have **sparse indices**. Page 0 of the test Sampler returned
+  Polyphony index 0, Pitchbend index 3 and Mode index 4. `set_parameter` with
+  `parameter_index: 1` failed: "There is no parameter at page 0, index 1." Use the returned
+  `index`, not the array position. The app's knob writer was fixed accordingly.
+- `get_modulation` returns the focused pattern's `steps` (`position_ticks`, `value`),
+  `has_modulator`, the parameter and the pattern/tick context. `add_modulation` accepts
+  `steps: [{position_ticks, value}]`; it created a step and a return-to-zero step 240 ticks
+  later (values 0.5 at tick 0 and 0 at tick 240; -0.5 at 1920 and 0 at 2160). `clear_modulation`
+  removed the modulator and all its modulation. Add/clear accept `sound` or `group` only.
+- Parameter snapshots are project-wide, not project files: `store_parameter_snapshot {index,
+  replace}` stores all parameter values on index 0–63, `recall_parameter_snapshot`,
+  `delete_parameter_snapshot`; `get_perform_settings` lists stored and focused snapshots,
+  bank count, morph settings, perform grid and retrigger. The snapshot objects are
+  `{bank, index, pad}`; there are no names. `set_perform_settings` writes morphing, morph
+  time/mode/grid, perform grid and retrigger.
+- Searching the 117 tool names and descriptions found **no** choke, swing or macro tool or
+  parameter. `get_performance` returned CPU load in percent (3.2–4.3 idle), audio overload
+  count 0, four processing threads and `audio_engine_active: true`; `get_master_routing`
+  returned `meter_level` (linear current peak). `get_group_routing` and `get_sound_routing`
+  carry their own `meter_level`. There is no clip-count field and `export_audio` is synchronous,
+  so there is no render queue to poll.
