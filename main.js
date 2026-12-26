@@ -12,6 +12,7 @@ const argVal = (name) => {
 };
 const MCP_USB = 'http://192.168.99.1:3019/mcp';
 const MCP_WIFI = 'http://maschine-plus.local:3019/mcp';
+const MCP_WIFI_IP = 'http://192.168.1.102:3019/mcp'; // Windows has no mDNS for the .local name
 const MCP_PINNED = !!(argVal('mcp') || process.env.MASCHINE_MCP);
 let MCP_MANUAL = false;
 let MCP_URL = argVal('mcp') || process.env.MASCHINE_MCP || MCP_USB;
@@ -91,7 +92,7 @@ async function probeUrl(url) {
 }
 ipcMain.handle('mcp:health', async () => {
   // USB first; when nothing is pinned, fall through to Wi-Fi if USB is unplugged.
-  const candidates = (MCP_PINNED || MCP_MANUAL) ? [MCP_URL] : [MCP_USB, MCP_WIFI];
+  const candidates = (MCP_PINNED || MCP_MANUAL) ? [MCP_URL] : [MCP_USB, MCP_WIFI, MCP_WIFI_IP];
   for (const url of candidates) {
     const r = await probeUrl(url);
     if (r) return { ok: true, url, app: r.app };
