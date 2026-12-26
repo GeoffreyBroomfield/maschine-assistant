@@ -78,6 +78,7 @@ chords.json    24 keys × 19 qualities × 4 voicings from the user's @Chord Tool
 server.py      browser dev fallback
 skin/          recolor.py for the Maschine+ Custom Resources skin (+ docs/SKIN.md)
 docs/          ARCHITECTURE, MCP, ARRANGER, SKIN
+lab/tap/       pass-through VST3 audio tap over the USB Ethernet link (see lab/tap/README.md)
 ```
 
 ## Safety
