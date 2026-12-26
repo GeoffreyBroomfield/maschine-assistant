@@ -181,10 +181,11 @@ ipcMain.handle('fav:set', async (_e, list) => {
   return v;
 });
 const shq = (x) => "'" + String(x).replace(/'/g, "'\\''") + "'";
+const SSH_BIN = process.env.SystemRoot ? path.join(process.env.SystemRoot, 'System32', 'OpenSSH', 'ssh.exe') : '/usr/bin/ssh';
 ipcMain.handle('unit:upload', async (_e, { host, localPath, remoteDir, name }) => {
   return await new Promise((resolve, reject) => {
     const remote = `mkdir -p ${shq(remoteDir)} && cat > ${shq(remoteDir + '/' + name)}`;
-    const p = spawn('/usr/bin/ssh', ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=no',
+    const p = spawn(SSH_BIN, ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=no',
       '-o', 'ConnectTimeout=8', 'root@' + host, remote]);
     let err = '';
     p.stderr.on('data', d => { err += d; });

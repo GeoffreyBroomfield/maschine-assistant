@@ -7,7 +7,8 @@
   "license": "UNLICENSED",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --mac --dir"
+    "dist": "electron-builder --mac --dir",
+    "dist:win": "electron-builder --win --dir"
   },
   "build": {
     "appId": "local.maschine.assistant",
@@ -27,6 +28,11 @@
         "dir"
       ],
       "category": "public.app-category.music"
+    },
+    "win": {
+      "target": [
+        "dir"
+      ]
     }
   },
   "devDependencies": {
