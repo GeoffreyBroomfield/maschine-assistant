@@ -22,7 +22,8 @@ this unit), Co-Producer/Arcade integration (see below).
 ## Architecture
 
 See `docs/ARCHITECTURE.md`. Summary: main.js = MCP client (sequential fetch, session id) + IPC
-(dialogs, dir listing, favourites, kit library, SSH upload) + USB-first health with Wi-Fi
+(dialogs, dir listing, favourites, kit library, SSH upload/download, WAV stem trimming) +
+USB-first health with Wi-Fi
 fallback. preload = `window.maschine`. index.html = all UI with globals `R` (roll), `KIT`,
 `AR` (arranger), `LB`/`MB` (browsers), `Y` (synth).
 
@@ -45,6 +46,12 @@ fallback. preload = `window.maschine`. index.html = all UI with globals `R` (rol
 - Arranger: sections (whole-scene blocks) are the editable layer; clips listed-only. Drag =
   reorder/insert; edge drag = length; follow is visual-only.
 - Updates are manual rebuilds; ad-hoc signing (no Developer ID yet).
+- **Bounce Stems** is offline and section-only: flatten the section arrangement into a
+  temporary song-length pattern per group, call `export_audio` per group or per sounding
+  Sound, download over SSH, trim the export tail at the arrangement length. Per-group choice:
+  Group stem (post group FX) or Per sound (pre-group FX). Refuses while the song clips layer is
+  on; recommends WAV 48 kHz 32-bit float with Normalize and Loop Optimize off. See
+  `docs/STEMS.md`.
 
 ## Open questions
 
@@ -53,12 +60,14 @@ fallback. preload = `window.maschine`. index.html = all UI with globals `R` (rol
 - **Kit**: sample audition into device prehear; explicit target sound; Send-to-Maschine progress
   UI; kits containing many pads / same sample dedup.
 - **Arranger**: clip layer UI (positions/resize via MCP only; convert-to-clips must be done on
-  the unit); scene matrix drag to assign patterns; playhead on the Piano Roll.
+  the unit); scene matrix drag to assign patterns; playhead on the Piano Roll. Bounce Stems
+  cannot see clip/song-layer material, parameter automation or note probability; a cancel
+  button and a preflight showing the unit's current audio-export settings would help.
 - **Synth**: follow the unit's focused page (is it exposed?), presets browser, multiple slots.
 - **Co-Producer/Arcade**: cannot run on Maschine+ (no Linux builds). Possible Mac-side drop:
   accept a dragged sample from the plugin in the Kit tab (file-promise/raw-audio drops) or a
   watched bounce folder as a favourite.
 - **iLok**: License Manager 5.3.2 crashes on macOS 27.2.1; installer 6.0.3 downloaded
   (needs admin password). Blocking the optional tiny AU-host idea.
-- Packaging: real signing/notarisation, Windows/Linux targets untested.
+- Packaging: real signing/notarisation. Windows build exists (unpacked, Noctis); Linux untested.
 - Settings UI for MCP endpoint / favourites (today flag, env, selector, files in userData).
