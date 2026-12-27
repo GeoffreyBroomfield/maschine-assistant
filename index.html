@@ -430,7 +430,7 @@
     <label class="muted">View</label><input id="se-scroll" type="range" min="0" max="1000" value="0" style="width:140px">
   </div>
   <div class="samplewrap"><canvas id="se-canvas"></canvas></div>
-  <div class="hint">The toolbar is the whole editor; no right-click is needed. Click the waveform to audition · Shift-click or right-click also adds a local marker · QWERTY 4×4 auditions the first 16 slices · Space plays the loop + click · M toggles click · L toggles loop · Delete removes the selected marker · Tab cycles markers. Markers are local until Push: Push uploads a copy, sets markers on the copy, and replaces the target Group with Mono/choke; the source file is untouched.</div>
+  <div class="hint">The toolbar is the whole editor; no right-click is needed. Click the waveform to audition · drag a cyan marker to move it (hold Shift to snap to 16ths) · Shift-click or right-click also adds a local marker · QWERTY 4×4 auditions the first 16 slices · Space plays the loop + click · M toggles click · L toggles loop · Delete removes the selected marker · Tab cycles markers. Markers are local until Push: Push uploads a copy, sets markers on the copy, and replaces the target Group with Mono/choke; the source file is untouched.</div>
 </section>
 
 <section id="synth">
@@ -2302,7 +2302,7 @@ const SMP = {
   meta: null, samplePath: null, localPath: null, buffer: null, fileRate: 48000, frames: 0,
   slices: [], zoneIndex: 0, cursor: 0, pos: 0, playing: false, src: null,
   ac: null, raf: 0, playAt: 0, playPos: 0, playEnd: 0, looping: false, loading: false, audioMeta: null,
-  bpm: 120, bars: 8, targetBpm: 120, groups: [], targetGroup: null, selMarker: null, pushing: false,
+  bpm: 120, bars: 8, targetBpm: 120, groups: [], targetGroup: null, selMarker: null, pushing: false, drag: null, suppressClick: 0,
   metroTimer: null, metroNext: 0, metroStart: 0, metroOn: false,
 };
 
@@ -2525,6 +2525,7 @@ function seDraw() {
     const selected = (i === SMP.selMarker);
     x2.strokeStyle = selected ? '#ffffff' : '#53d7ff'; x2.lineWidth = selected ? 2.2 : 1.5;
     x2.beginPath(); x2.moveTo(x, top); x2.lineTo(x, h); x2.stroke();
+    x2.fillRect(x - 3, top, 6, 4);
     if (SMP.slices.length <= 16) {
       x2.fillStyle = selected ? '#ffffff' : '#53d7ff';
       x2.fillText(SE_KEYS[i] || String(i + 1), x + 3, top + 12);
@@ -2553,7 +2554,7 @@ function seMarkerAt(ev) {
     const t = SMP.slices[i].start_frame / SMP.fileRate;
     if (t < view.start || t > view.end) continue;
     const x = r.left + ((t - view.start) / view.dur) * r.width;
-    if (Math.abs(ev.clientX - x) <= 6) return i;
+    if (Math.abs(ev.clientX - x) <= 8) return i;
   }
   return null;
 }
@@ -2748,6 +2749,21 @@ function seNudgeMarker(dir) {
   prev.end_frame = next; cur.start_frame = next;
   SMP.cursor = next / SMP.fileRate; seSaveRecipe(); seUpdatePos(); seDraw();
 }
+function seDragMarkerTo(index, ev) {
+  if (!SMP.buffer || index == null || index < 1 || index >= SMP.slices.length) return false;
+  const prev = SMP.slices[index - 1], cur = SMP.slices[index];
+  let frame = Math.round(seXToSec(ev) * SMP.fileRate);
+  if (ev.shiftKey) {
+    const g = Math.max(1, Math.round(seGridSec() * SMP.fileRate));
+    frame = Math.round(frame / g) * g;
+  }
+  frame = Math.max(prev.start_frame + 1, Math.min(cur.end_frame - 1, frame));
+  if (frame === cur.start_frame) return false;
+  prev.end_frame = frame; cur.start_frame = frame;
+  SMP.cursor = frame / SMP.fileRate; SMP.pos = SMP.cursor;
+  seUpdatePos(); seDraw();
+  return true;
+}
 async function sePush() {
   if (SMP.pushing || !SMP.buffer || !SMP.localPath || !SMP.meta) return;
   const n = SMP.slices.length;
@@ -2835,7 +2851,38 @@ function sampleBind() {
     if (SMP.playing) { if (e.target.checked) seMetroStart(SMP.pos); else seMetroStop(); }
   };
   const c = $('se-canvas');
+  c.addEventListener('pointerdown', ev => {
+    if (ev.button !== 0) return;
+    const hit = seMarkerAt(ev);
+    if (hit == null) return;
+    ev.preventDefault();
+    SMP.selMarker = hit;
+    SMP.drag = { index: hit, startX: ev.clientX, moved: false };
+    SMP.cursor = SMP.slices[hit].start_frame / SMP.fileRate;
+    try { c.setPointerCapture(ev.pointerId); } catch (e) {}
+    seUpdatePos(); seSync(); seDraw();
+  });
+  c.addEventListener('pointermove', ev => {
+    if (SMP.drag) {
+      if (Math.abs(ev.clientX - SMP.drag.startX) < 1) return;
+      if (seDragMarkerTo(SMP.drag.index, ev)) SMP.drag.moved = true;
+      return;
+    }
+    c.style.cursor = seMarkerAt(ev) != null ? 'ew-resize' : 'crosshair';
+  });
+  const endDrag = ev => {
+    if (!SMP.drag) return;
+    const moved = SMP.drag.moved;
+    SMP.drag = null;
+    try { c.releasePointerCapture(ev.pointerId); } catch (e) {}
+    if (moved) { SMP.suppressClick = performance.now() + 350; seSaveRecipe(); seInfo(); seSync(); }
+    c.style.cursor = 'crosshair';
+  };
+  c.addEventListener('pointerup', endDrag);
+  c.addEventListener('pointercancel', endDrag);
+  c.addEventListener('pointerleave', () => { if (!SMP.drag) c.style.cursor = 'crosshair'; });
   c.onclick = ev => {
+    if (SMP.suppressClick && performance.now() < SMP.suppressClick) { SMP.suppressClick = 0; return; }
     const hit = seMarkerAt(ev);
     if (hit != null && !ev.shiftKey) { SMP.selMarker = hit; SMP.cursor = SMP.slices[hit].start_frame / SMP.fileRate; seUpdatePos(); seSync(); seDraw(); return; }
     const sec = seXToSec(ev);

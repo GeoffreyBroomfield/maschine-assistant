@@ -18,6 +18,8 @@ then pushes a copy back into a Group.
   neutral gray and the selected marker is white so the two cannot be confused
 - keeps all editing controls in the toolbar at the top, above the waveform
 - **click the waveform** to audition; **Shift-click** or right-click adds a local marker
+- **drag a cyan marker** (or its handle) to move an existing slice; hold **Shift** while
+  dragging to snap it to the 16th grid
 - **QWERTY 4×4** auditions the first 16 slices:
   `1 2 3 4` / `Q W E R` / `A S D F` / `Z X C V`
 - views and edits the loop against a BPM grid and a **click**
@@ -74,6 +76,7 @@ The Sample tab must be active and focus must not be in a text field.
 | `Delete` / `Backspace` | Remove the selected marker |
 | `Tab` / `Shift+Tab` | Select next/previous marker |
 | Click a marker | Select it (clicking elsewhere auditions) |
+| Drag a marker | Move it freely; hold Shift while dragging to snap to 16ths |
 
 ## Slice behavior
 
@@ -84,6 +87,8 @@ The Sample tab must be active and focus must not be in a text field.
   markers beyond that cannot be pushed; clear or merge first.
 - The toolbar at the top is the complete editor; right-click and Shift-click are shortcuts,
   not requirements. The **Push** button is the only primary action.
+- Markers now have visible handles and an `ew-resize` cursor on hover; dragging updates the
+  two adjacent slice ranges live and writes the recipe on release.
 - **Push** uploads a uniquely named copy into the source's folder, loads it into the target
   Group's first Sound, writes the local markers on that copy, then calls
   `apply_slicing(target: "group", mono: ...)`. The target Group's existing Sounds are
@@ -109,8 +114,8 @@ as **4 bars at 162.00 BPM** (5.926 s), producing four equal bar sections. The ea
 `CHOPS 69 - 1.wav` test reads as 8 bars at 76.78 BPM. The 4-slice push test into an empty
 Group B produced four Sounds with Voice 1 and correct per-slice play ranges; Group count
 stayed at two (no Group C), the original WAV remained, and a second push to the same Group
-also succeeded. The toolbar, QWERTY audition, loop metronome and adaptive grid were checked
-in the running app.
+also succeeded. The toolbar, QWERTY audition, loop metronome, adaptive grid and marker
+dragging (with Shift snap) were checked in the running app.
 
 ## Not yet
 
