@@ -2965,6 +2965,15 @@ async function sePush() {
     const fz = (fm.sampler.zones || []).find(z => z.focused) || (fm.sampler.zones || [])[0] || {};
     await call('apply_slicing', { group_index: target, sound_index: 0, zone_index: fz.index || 0,
       target: 'group', target_group_index: target, mono, pattern_mode: 'none' }, 120000);
+    // apply_slicing preserves the target Sound slots' mixer state, including old
+    // mute flags. Normalize every new slice pad so the Group reads all 16 cleanly.
+    try { await call('set_group_routing', { group_index: target, muted: false }); } catch (e) {}
+    for (let i = 0; i < n; i++) {
+      try {
+        await call('set_sound_routing', { group_index: target, sound_index: i, muted: false,
+          audio_output: { audio_mute: false, level: 0.75, pan: 0, destination: 'Group', cue: false } });
+      } catch (e) {}
+    }
     try { SMP.groups = (await call('list_groups', {})).groups || SMP.groups; seFillTargets(); } catch (e) {}
     const p2 = await call('get_project', {});
     if (p2.file && p2.modified) await call('save_project', { path: p2.file, overwrite: true }, 120000);

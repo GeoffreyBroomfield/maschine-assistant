@@ -132,6 +132,9 @@ The Sample tab must be active and focus must not be in a text field.
   first Sound, writes the local markers on that copy, then calls
   `apply_slicing(target: "group", mono: ...)`. The target Group's existing Sounds are
   replaced. No automatic new Group is created.
+- After applying, Push clears the target slots' inherited **mute** and **audio-mute** flags
+  and resets each slice pad's level/pan/output to the default Group routing. A target pad
+  that was muted before the Push will not leave a hole in the new slice map.
 - If the open project has never been saved, Push creates a timestamped `.mxprj` in
   `Maschine 3/Projects` first; it does not upload against an unsaved New Project.
 - A second Push to the same Group works; the copy is reloaded and the markers are reapplied.
