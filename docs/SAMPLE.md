@@ -127,12 +127,17 @@ The Sample tab must be active and focus must not be in a text field.
   not requirements. The **Push** button is the only primary action.
 - Markers now have visible handles and an `ew-resize` cursor on hover; dragging updates the
   two adjacent slice ranges live and writes the recipe on release.
-- **Push** uploads a uniquely named copy into the source's folder, loads it into the target
-  Group's first Sound, writes the local markers on that copy, then calls
+- **Push** re-probes USB and Wi-Fi first (USB is not assumed after the unit sleeps), then
+  uploads a uniquely named copy into the source's folder, loads it into the target Group's
+  first Sound, writes the local markers on that copy, then calls
   `apply_slicing(target: "group", mono: ...)`. The target Group's existing Sounds are
   replaced. No automatic new Group is created.
+- If the open project has never been saved, Push creates a timestamped `.mxprj` in
+  `Maschine 3/Projects` first; it does not upload against an unsaved New Project.
 - A second Push to the same Group works; the copy is reloaded and the markers are reapplied.
 - The app saves the project before Push. Save failures are reported and the push is aborted.
+  An unsaved `New Project` gets a timestamped project file; an already-saved project is
+  overwritten in place.
 - The app's local recipe is stored in `localStorage` keyed by the source path. It is the
   non-destructive record of the slice points; the source WAV and its unit slice state stay
   as they were.

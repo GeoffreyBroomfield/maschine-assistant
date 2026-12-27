@@ -2907,6 +2907,20 @@ function seDragMarkerTo(index, ev) {
   seUpdatePos(); seDraw();
   return true;
 }
+async function seEnsureProjectSaved() {
+  const p = await call('get_project', {});
+  if (p.file) {
+    if (p.modified) await call('save_project', { path: p.file, overwrite: true }, 120000);
+    return p.file;
+  }
+  const safe = String(p.name || 'New Project').replace(/[^\w \-]+/g, '_').trim() || 'New Project';
+  const d = new Date();
+  const stamp = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') +
+    ' ' + String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0') + String(d.getSeconds()).padStart(2, '0') + String(d.getMilliseconds()).padStart(3, '0');
+  const path = `/run/media/mmcblk0p1/Native Instruments/Maschine 3/Projects/${safe} ${stamp}.mxprj`;
+  await call('save_project', { path, overwrite: false }, 120000);
+  return path;
+}
 async function sePush() {
   if (SMP.pushing || !SMP.buffer || !SMP.localPath || !SMP.meta) return;
   const n = SMP.slices.length;
@@ -2916,10 +2930,14 @@ async function sePush() {
   if (!group) { say('se-msg', 'pick a target group'); return; }
   if (!(window.maschine && window.maschine.uploadSample)) { say('se-msg', 'push needs the desktop app'); return; }
   const mono = $('se-mono').checked;
-  const msg = `Push ${n} slices to ${group.name || ('Group ' + (target + 1))}${mono ? ' with Mono/choke' : ''}?\n\nThis replaces that Group’s current Sounds. A copy is uploaded; the source WAV is untouched. The current project is saved first.`;
+  const msg = `Push ${n} slices to ${group.name || ('Group ' + (target + 1))}${mono ? ' with Mono/choke' : ''}?\n\nThis replaces that Group’s current Sounds. A copy is uploaded; the source WAV is untouched. The current project is saved first (a timestamped project file is created if this is an unsaved New Project).`;
   if (!confirm(msg)) return;
   SMP.pushing = true; seSync();
   try {
+    say('se-msg', 'checking the unit connection…');
+    await health();
+    if (!CONNECTED) throw new Error('Maschine+ unreachable over USB and Wi-Fi — reconnect and press Recheck');
+    await seEnsureProjectSaved();
     const host = kitUnitHost(); if (!host) throw new Error('no unit host');
     const base = SMP.samplePath.split('/').pop();
     const ext = (base.match(/\.[^.]+$/) || ['.wav'])[0];
@@ -2929,9 +2947,6 @@ async function sePush() {
     say('se-msg', 'uploading a source copy…');
     await window.maschine.uploadSample(host, SMP.localPath, dir, name);
     const copyPath = dir + '/' + name;
-    const proj = await call('get_project', {});
-    if (!proj.file) throw new Error('save the project on the unit first');
-    if (proj.modified) await call('save_project', { path: proj.file, overwrite: true }, 120000);
     say('se-msg', 'loading the copy into ' + (group.name || 'target') + '…');
     await call('load_into_sound', { group_index: target, sound_index: 0, path: copyPath }, 120000);
     const cuts = SMP.slices.slice(1).map(sl => sl.start_frame);

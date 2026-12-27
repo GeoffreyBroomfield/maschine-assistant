@@ -23,13 +23,23 @@ const DEMO = args.includes('--demo');
 const WIN_W = parseInt(argVal('width') || '1440', 10);
 const WIN_H = parseInt(argVal('height') || '900', 10);
 
-// One assistant process per userData directory. A second launch (or a second
-// `npx electron .` from the source tree) just focuses the existing window.
+// One assistant process per userData directory. A second launch focuses the
+// existing window, unless the installed app.asar has been replaced since this
+// process started; then the old window relaunches into the new build.
+const appStartedAt = Date.now() - process.uptime() * 1000;
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
+    try {
+      if (!process.defaultApp) {
+        const asar = app.getAppPath();
+        if (fs.statSync(asar).mtimeMs > appStartedAt + 1000) {
+          app.relaunch(); app.exit(0); return;
+        }
+      }
+    } catch (e) {}
     const win = BrowserWindow.getAllWindows()[0];
     if (!win) return;
     if (win.isMinimized()) win.restore();

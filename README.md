@@ -54,6 +54,8 @@ Requires **Rubber Band 4** for the Sample tab’s Warp: `brew install rubberband
 ```sh
 open "$HOME/Applications/Maschine Assistant.app"     # installed copy
 # The app holds a single-instance lock; launching it again focuses the existing window.
+# If the installed app.asar is newer than the running process, that second launch relaunches
+# into the new build instead of leaving a stale window in front.
 
 # from source
 npm install
