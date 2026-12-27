@@ -403,19 +403,29 @@
     <button id="se-play" data-ico="play">Play from cursor</button>
     <button id="se-stop">Stop</button>
     <span class="spacer"></span>
-    <span class="muted" id="se-pos">0.000 s</span>
+    <span class="muted" id="se-pos" title="bar.beat.16th">1.1.1</span>
     <span class="tag" id="se-info">—</span>
   </div>
   <div class="samplewrap"><canvas id="se-canvas"></canvas></div>
   <div class="row" style="margin-top:10px">
-    <label class="muted">Zoom</label><input id="se-zoom" type="range" min="1" max="32" step="1" value="1" style="width:140px">
-    <label class="muted">View</label><input id="se-scroll" type="range" min="0" max="1000" value="0" style="width:160px">
-    <label class="muted"><input type="checkbox" id="se-mono" checked> Mono on apply</label>
-    <button id="se-add" data-ico="plus">Add slice at cursor</button>
-    <button id="se-apply" class="pri" data-ico="check" disabled>Apply to new group</button>
+    <label class="muted">Zoom</label><input id="se-zoom" type="range" min="1" max="32" step="1" value="1" style="width:120px">
+    <label class="muted">View</label><input id="se-scroll" type="range" min="0" max="1000" value="0" style="width:140px">
+    <label class="muted">Loop BPM</label><input id="se-bpm" type="number" min="20" max="300" step="0.01" value="120" style="width:78px" title="Source-loop tempo; derived from the Bars field and the sample length">
+    <label class="muted">Bars</label><input id="se-bars" type="number" min="0.25" max="64" step="0.25" value="8" style="width:62px" title="Loop length in bars; drives the bar ruler and the metronome">
+    <label class="muted"><input type="checkbox" id="se-loop" checked> loop</label>
+    <label class="muted"><input type="checkbox" id="se-metro" checked> click</label>
+    <button id="se-loop-play" data-ico="play">Loop + click</button>
+  </div>
+  <div class="row">
+    <label class="muted">Group</label><select id="se-target" style="min-width:100px"></select>
+    <label class="muted"><input type="checkbox" id="se-mono" checked> Mono/choke</label>
+    <button id="se-add" data-ico="plus">Add slice</button>
+    <button id="se-remove">Remove marker</button>
+    <button id="se-clear">Clear slices</button>
+    <button id="se-apply" class="pri" data-ico="check" disabled>Push to group</button>
     <span class="muted" id="se-msg"></span>
   </div>
-  <div class="hint">Click the waveform to play from that point · Shift-click or right-click to split a slice there · slice markers are written to the unit immediately (Shift+Pad 1 Undo). Apply uses Mono so every slice gets Voice 1 / Choke 1.</div>
+  <div class="hint">Click waveform to audition · Shift-click/right-click adds a <b>local</b> slice marker · QWERTY 4×4 auditions the first 16 slices · Space plays loop + click · M toggles click · L toggles loop · Delete removes selected marker · Tab cycles markers. Markers are local until Push: Push uploads a copy, sets markers on the copy, and replaces the target Group with Mono/choke; the source file is untouched.</div>
 </section>
 
 <section id="synth">
@@ -2280,11 +2290,15 @@ function kitBind() {
 }
 function unescape_kit_load(text) { return kitLoadText(text); }
 
-/* ---------- sample editor (Sampler/Edit with local waveform audition) ---------- */
+/* ---------- sample editor (Sampler/Edit, local markers, metronome, target-group push) ---------- */
+const SE_KEYS = ['1','2','3','4','Q','W','E','R','A','S','D','F','Z','X','C','V'];
+const SE_CODES = ['Digit1','Digit2','Digit3','Digit4','KeyQ','KeyW','KeyE','KeyR','KeyA','KeyS','KeyD','KeyF','KeyZ','KeyX','KeyC','KeyV'];
 const SMP = {
-  meta: null, samplePath: null, buffer: null, fileRate: 48000, frames: 0,
+  meta: null, samplePath: null, localPath: null, buffer: null, fileRate: 48000, frames: 0,
   slices: [], zoneIndex: 0, cursor: 0, pos: 0, playing: false, src: null,
-  ac: null, raf: 0, playAt: 0, playPos: 0, loading: false, audioMeta: null,
+  ac: null, raf: 0, playAt: 0, playPos: 0, playEnd: 0, looping: false, loading: false, audioMeta: null,
+  bpm: 120, bars: 8, targetBpm: 120, groups: [], targetGroup: null, selMarker: null, pushing: false,
+  metroTimer: null, metroNext: 0, metroStart: 0, metroOn: false,
 };
 
 function seCtx() {
@@ -2303,22 +2317,72 @@ function seLabel(t) {
   if (t < 60) return t.toFixed(t < 10 ? 2 : 1) + 's';
   return Math.floor(t / 60) + 'm' + Math.round(t % 60) + 's';
 }
+function seBeatSec() { return 60 / Math.max(20, Number(SMP.bpm) || 120); }
+function seGridSec() { return seBeatSec() / 4; }
+function seBarSec() { return seBeatSec() * 4; }
+function seBarPos(t) {
+  const beats = Math.max(0, Number(t) || 0) / seBeatSec() + 1e-6;
+  const bar = Math.floor(beats / 4) + 1;
+  const beat = Math.floor(beats % 4) + 1;
+  const tick = Math.floor((beats - Math.floor(beats)) * 4) + 1;
+  return { bar, beat, tick };
+}
+function seBarText(t) {
+  const p = seBarPos(t); return `${p.bar}.${p.beat}.${p.tick}`;
+}
+function seBarsText(t) {
+  const n = Math.max(0, Number(t) || 0) / seBarSec();
+  return (Math.abs(n - Math.round(n)) < 0.005) ? String(Math.round(n)) : n.toFixed(2);
+}
+function seRecipeKey(path) { return 'ma-sample-cuts:' + String(path || ''); }
+function seReadCuts(path) {
+  try { const raw = localStorage.getItem(seRecipeKey(path)); if (raw == null) return null; const a = JSON.parse(raw); return Array.isArray(a) ? a : null; }
+  catch (e) { return null; }
+}
+function seSaveRecipe() {
+  if (!SMP.samplePath) return;
+  try { localStorage.setItem(seRecipeKey(SMP.samplePath), JSON.stringify(SMP.slices.slice(1).map(s => s.start_frame))); } catch (e) {}
+}
+function seSetCuts(cuts) {
+  const max = Math.max(1, Math.round(SMP.frames));
+  const c = [...new Set((cuts || []).map(Number).filter(f => f > 0 && f < max))].sort((a, b) => a - b);
+  SMP.slices = [{ start_frame: 0, end_frame: max }];
+  for (const f of c) {
+    const last = SMP.slices.pop();
+    SMP.slices.push({ start_frame: last.start_frame, end_frame: f }, { start_frame: f, end_frame: last.end_frame });
+  }
+  SMP.slices.sort((a, b) => a.start_frame - b.start_frame);
+}
 function seUpdatePos() {
-  const el = $('se-pos'); if (el) el.textContent = seTime(SMP.playing ? SMP.pos : SMP.cursor);
+  const el = $('se-pos'); if (el) el.textContent = seBarText(SMP.playing ? SMP.pos : SMP.cursor);
+}
+function seInfo() {
+  const el = $('se-info'); if (!el) return;
+  if (!SMP.buffer) { el.textContent = '—'; return; }
+  el.textContent = `${seBarsText(SMP.buffer.duration)} bars · ${SMP.bpm.toFixed(2)} BPM · ${SMP.buffer.numberOfChannels}ch · ${SMP.slices.length} slice${SMP.slices.length === 1 ? '' : 's'}`;
+  el.title = `${SMP.buffer.duration.toFixed(3)} s · target BPM ${Number(SMP.targetBpm || 0).toFixed(2)}`;
 }
 function seSync() {
-  const load = $('se-load'), add = $('se-add'), apply = $('se-apply');
-  const play = $('se-play'), stop = $('se-stop');
+  const load = $('se-load'), add = $('se-add'), apply = $('se-apply'), remove = $('se-remove'), clear = $('se-clear');
+  const play = $('se-play'), stop = $('se-stop'), loopPlay = $('se-loop-play'), target = $('se-target');
   if (!load) return;
   load.disabled = SMP.loading;
-  add.disabled = SMP.loading || !SMP.buffer;
+  add.disabled = SMP.loading || !SMP.buffer || SMP.slices.length >= 16;
+  remove.disabled = SMP.loading || !SMP.buffer || SMP.selMarker == null;
+  clear.disabled = SMP.loading || !SMP.buffer || SMP.slices.length < 2;
   play.disabled = SMP.loading || !SMP.buffer;
   stop.disabled = !SMP.buffer;
-  apply.disabled = SMP.loading || !SMP.buffer || SMP.slices.length < 2 || SMP.slices.length > 16;
+  loopPlay.disabled = SMP.loading || !SMP.buffer;
+  apply.disabled = SMP.loading || SMP.pushing || !SMP.buffer || !SMP.localPath || SMP.slices.length < 2 || SMP.slices.length > 16;
+  if (target) target.disabled = SMP.pushing || !SMP.groups.length;
+}
+function seMetroStop() {
+  if (SMP.metroTimer) { clearInterval(SMP.metroTimer); SMP.metroTimer = null; }
 }
 function seStop() {
   if (SMP.src) { const src = SMP.src; SMP.src = null; try { src.stop(); } catch (e) {} }
-  SMP.playing = false;
+  SMP.playing = false; SMP.looping = false;
+  seMetroStop();
   if (SMP.raf) { cancelAnimationFrame(SMP.raf); SMP.raf = 0; }
   if (SMP.buffer) { SMP.cursor = SMP.pos; seUpdatePos(); seDraw(); }
 }
@@ -2349,19 +2413,30 @@ function seDraw() {
   x2.font = '11px Menlo, monospace';
   const top = 18;
   if (!SMP.buffer) {
-    x2.fillStyle = '#8b9099';
-    x2.textAlign = 'center';
+    x2.fillStyle = '#8b9099'; x2.textAlign = 'center';
     x2.fillText('Load a Sampler sound to see its waveform', w / 2, h / 2);
     return;
   }
   const view = seView();
-  // time ruler
-  const step = seTickStep(view.dur);
-  x2.strokeStyle = '#202329'; x2.fillStyle = '#6f747c'; x2.lineWidth = 1;
-  for (let t = Math.ceil(view.start / step) * step; t <= view.end + 1e-9; t += step) {
-    const x = ((t - view.start) / view.dur) * w;
+  // BPM grid: bar / beat / 16th lines
+  const grid = seGridSec(), beat = seBeatSec(), bar = beat * 4;
+  for (let n = Math.ceil(view.start / grid); n * grid <= view.end + 1e-9; n++) {
+    const t = n * grid, x = ((t - view.start) / view.dur) * w;
+    const isBar = n % 16 === 0, isBeat = n % 4 === 0;
+    x2.strokeStyle = isBar ? 'rgba(111,143,201,.55)' : (isBeat ? 'rgba(111,143,201,.28)' : 'rgba(80,86,96,.22)');
+    x2.lineWidth = isBar ? 1.4 : 1;
     x2.beginPath(); x2.moveTo(x, top); x2.lineTo(x, h); x2.stroke();
-    x2.fillText(seLabel(t), x + 2, 12);
+  }
+  // bar ruler (labels are bar numbers, not seconds)
+  const barSec = seBarSec();
+  const barPx = (barSec / view.dur) * w;
+  const labelEvery = Math.max(1, Math.ceil(38 / Math.max(1, barPx)));
+  x2.strokeStyle = 'rgba(111,143,201,.75)'; x2.fillStyle = '#8ea8d8'; x2.lineWidth = 1;
+  for (let b = Math.floor(view.start / barSec); b * barSec <= view.end + 1e-9; b++) {
+    const t = b * barSec, x = ((t - view.start) / view.dur) * w;
+    if (x < -1 || x > w + 1) continue;
+    x2.beginPath(); x2.moveTo(x, top); x2.lineTo(x, h); x2.stroke();
+    if (b % labelEvery === 0) x2.fillText(String(b + 1), x + 3, 12);
   }
   // waveform, one lane per channel (max 2)
   const buf = SMP.buffer;
@@ -2381,18 +2456,21 @@ function seDraw() {
       if (f0 >= data.length) break;
       let lo = 1, hi = -1;
       for (let i = f0; i < f1; i++) { const v = data[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
-      const y0 = mid - hi * amp, y1 = mid - lo * amp;
-      x2.fillRect(x, y0, 1, Math.max(1, y1 - y0));
+      x2.fillRect(x, mid - hi * amp, 1, Math.max(1, (hi - lo) * amp));
     }
   }
-  // slice markers
+  // slice markers + QWERTY labels
   SMP.slices.forEach((sl, i) => {
     const t = sl.start_frame / SMP.fileRate;
     if (t < view.start || t > view.end) return;
     const x = ((t - view.start) / view.dur) * w;
-    x2.strokeStyle = '#6f8fc9'; x2.lineWidth = 1;
+    const selected = (i === SMP.selMarker);
+    x2.strokeStyle = selected ? '#f0f2f5' : '#6f8fc9'; x2.lineWidth = selected ? 2 : 1;
     x2.beginPath(); x2.moveTo(x, top); x2.lineTo(x, h); x2.stroke();
-    if (SMP.slices.length <= 16) { x2.fillStyle = '#6f8fc9'; x2.fillText(String(i + 1), x + 3, top + 12); }
+    if (SMP.slices.length <= 16) {
+      x2.fillStyle = selected ? '#f0f2f5' : '#8aa4d6';
+      x2.fillText(SE_KEYS[i] || String(i + 1), x + 3, top + 12);
+    }
   });
   // cursor / playhead
   const at = SMP.playing ? SMP.pos : SMP.cursor;
@@ -2401,7 +2479,6 @@ function seDraw() {
     x2.strokeStyle = '#f0f2f5'; x2.lineWidth = 1.5;
     x2.beginPath(); x2.moveTo(x, top); x2.lineTo(x, h); x2.stroke();
   }
-  // lightly outline the viewport
   x2.strokeStyle = '#202329'; x2.lineWidth = 1;
   x2.strokeRect(0.5, top - 0.5, w - 1, h - top);
 }
@@ -2412,32 +2489,94 @@ function seXToSec(ev) {
   const x = Math.max(0, Math.min(r.width, ev.clientX - r.left));
   return view.start + (x / Math.max(1, r.width)) * view.dur;
 }
-async function sePlayAt(sec) {
+function seMarkerAt(ev) {
+  const c = $('se-canvas'); const r = c.getBoundingClientRect(); const view = seView();
+  for (let i = 1; i < SMP.slices.length; i++) {
+    const t = SMP.slices[i].start_frame / SMP.fileRate;
+    if (t < view.start || t > view.end) continue;
+    const x = r.left + ((t - view.start) / view.dur) * r.width;
+    if (Math.abs(ev.clientX - x) <= 6) return i;
+  }
+  return null;
+}
+function seClick(when, accent) {
+  const ac = seCtx();
+  if (!ac) return;
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = 'square'; o.frequency.setValueAtTime(accent ? 1800 : 1200, when);
+  g.gain.setValueAtTime(0.0001, when);
+  g.gain.exponentialRampToValueAtTime(accent ? 0.10 : 0.055, when + 0.002);
+  g.gain.exponentialRampToValueAtTime(0.0001, when + 0.045);
+  o.connect(g); g.connect(ac.destination);
+  o.start(when); o.stop(when + 0.06);
+}
+function seMetroTick() {
+  if (!SMP.playing || !$('se-metro').checked || !SMP.ac) return;
+  const beat = seBeatSec(), horizon = SMP.ac.currentTime + 0.20;
+  while (SMP.metroStart + SMP.metroNext * beat < horizon) {
+    const when = SMP.metroStart + SMP.metroNext * beat;
+    if (when >= SMP.ac.currentTime - 0.01) seClick(when, SMP.metroNext % 4 === 0);
+    SMP.metroNext++;
+  }
+}
+function seMetroStart(anchorSec) {
+  seMetroStop();
+  if (!$('se-metro').checked) return;
+  const ac = seCtx(); const beat = seBeatSec();
+  SMP.metroStart = ac.currentTime - anchorSec;
+  SMP.metroNext = Math.max(0, Math.ceil((anchorSec - 1e-6) / beat));
+  SMP.metroTimer = setInterval(seMetroTick, 25);
+  seMetroTick();
+}
+async function sePlayAt(sec, endSec = null, opts = {}) {
   if (!SMP.buffer) return;
   seStop();
   const ac = seCtx();
   try { await ac.resume(); } catch (e) {}
-  const dur = SMP.buffer.duration;
+  const buf = SMP.buffer, dur = buf.duration;
   sec = Math.max(0, Math.min(sec, Math.max(0, dur - 0.005)));
+  const to = endSec == null ? dur : Math.max(sec, Math.min(endSec, dur));
   const src = ac.createBufferSource();
-  src.buffer = SMP.buffer; src.connect(ac.destination);
-  src.start(0, sec);
-  SMP.src = src; SMP.playing = true; SMP.playAt = ac.currentTime; SMP.playPos = sec;
+  src.buffer = buf; src.connect(ac.destination);
+  if (opts.loop) { src.loop = true; src.loopStart = 0; src.loopEnd = dur; src.start(0, sec); }
+  else if (endSec != null) src.start(0, sec, Math.max(0.005, to - sec));
+  else src.start(0, sec);
+  SMP.src = src; SMP.playing = true; SMP.looping = !!opts.loop;
+  SMP.playAt = ac.currentTime; SMP.playPos = sec; SMP.playEnd = to;
   SMP.pos = sec; SMP.cursor = sec;
   src.onended = () => {
     if (SMP.src !== src) return;
-    SMP.src = null; SMP.playing = false; SMP.pos = Math.min(dur, Math.max(sec, SMP.playPos + (ac.currentTime - SMP.playAt)));
-    SMP.cursor = SMP.pos; seUpdatePos(); seDraw();
+    SMP.src = null; SMP.playing = false; SMP.looping = false;
+    SMP.pos = endSec != null ? Math.min(dur, to) : Math.min(dur, SMP.playPos + (ac.currentTime - SMP.playAt));
+    SMP.cursor = SMP.pos; seMetroStop(); seUpdatePos(); seDraw(); seSync();
   };
-  seUpdatePos(); seDraw();
+  if (opts.metro) seMetroStart(sec);
+  seUpdatePos(); seDraw(); seSync();
   if (!SMP.raf) SMP.raf = requestAnimationFrame(seTick);
 }
 function seTick() {
   SMP.raf = 0;
   if (!SMP.playing || !SMP.ac || !SMP.buffer) return;
-  SMP.pos = Math.min(SMP.buffer.duration, SMP.playPos + (SMP.ac.currentTime - SMP.playAt));
-  seUpdatePos(); seDraw();
+  const dur = SMP.buffer.duration;
+  let p = SMP.playPos + (SMP.ac.currentTime - SMP.playAt);
+  if (SMP.looping) p = p % dur; else p = Math.min(p, SMP.playEnd || dur);
+  SMP.pos = p; seUpdatePos(); seDraw();
   if (SMP.playing) SMP.raf = requestAnimationFrame(seTick);
+}
+function sePlayLoop() {
+  if (!SMP.buffer) return;
+  sePlayAt(0, null, { loop: $('se-loop').checked, metro: $('se-metro').checked });
+}
+function sePlaySlice(i) {
+  const sl = SMP.slices[i]; if (!sl) return;
+  SMP.selMarker = i > 0 ? i : null;
+  sePlayAt(sl.start_frame / SMP.fileRate, sl.end_frame / SMP.fileRate);
+}
+function seFillTargets() {
+  const sel = $('se-target'); if (!sel) return;
+  sel.innerHTML = SMP.groups.map(g => `<option value="${g.index}">${esc(g.name || ('Group ' + (g.index + 1)))}</option>`).join('');
+  if (SMP.targetGroup == null || !SMP.groups.some(g => g.index === SMP.targetGroup)) SMP.targetGroup = SMP.meta ? SMP.meta.group_index : (SMP.groups[0] ? SMP.groups[0].index : null);
+  if (SMP.targetGroup != null) sel.value = String(SMP.targetGroup);
 }
 async function seLoad(force) {
   if (SMP.loading) return;
@@ -2462,65 +2601,144 @@ async function seLoad(force) {
       for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
       const rate = (f.wav && f.wav.sampleRate) || 0;
       const buf = await seCtx().decodeAudioData(u8.slice(0).buffer);
-      SMP.buffer = buf;
-      SMP.samplePath = path;
-      SMP.audioMeta = f.wav || null;
+      SMP.buffer = buf; SMP.samplePath = path; SMP.localPath = f.path; SMP.audioMeta = f.wav || null;
       SMP.fileRate = rate || buf.sampleRate;
       SMP.frames = f.frames || Math.round(buf.duration * SMP.fileRate);
-      SMP.cursor = 0; SMP.pos = 0; SMP.slices = [];
+      SMP.cursor = 0; SMP.pos = 0; SMP.slices = []; SMP.selMarker = null;
       SMP.zoom = 1; SMP.scroll = 0;
       if ($('se-zoom')) $('se-zoom').value = '1';
       if ($('se-scroll')) $('se-scroll').value = '0';
     }
-    SMP.meta = { group_index: m.group_index, sound_index: m.sound_index,
-      group_id: m.group_id, sound_id: m.sound_id, zone_index: z.index || 0, sample_path: path };
+    SMP.meta = { group_index: m.group_index, sound_index: m.sound_index, group_id: m.group_id,
+      sound_id: m.sound_id, zone_index: z.index || 0, sample_path: path };
     SMP.zoneIndex = z.index || 0;
-    SMP.slices = slicesRaw.length ? slicesRaw : [{ start_frame: 0, end_frame: SMP.frames }];
-    SMP.slices.sort((a, b) => a.start_frame - b.start_frame);
+    try {
+      const proj = await call('get_project', {});
+      if (proj.tempo) { SMP.targetBpm = Number(proj.tempo); }
+    } catch (e) {}
+    const wantBars = Math.max(0.25, Number($('se-bars') && $('se-bars').value) || 8);
+    SMP.bars = wantBars;
+    SMP.bpm = Math.max(20, Math.min(300, (wantBars * 4 * 60) / Math.max(0.001, SMP.buffer.duration)));
+    if ($('se-bpm')) $('se-bpm').value = SMP.bpm.toFixed(3);
+    try {
+      const lg = await call('list_groups', {});
+      SMP.groups = lg.groups || [];
+      if (SMP.targetGroup == null) SMP.targetGroup = m.group_index;
+      seFillTargets();
+    } catch (e) {}
+    const cuts = seReadCuts(path);
+    if (cuts !== null) seSetCuts(cuts);
+    else seSetCuts((slicesRaw.length ? slicesRaw.slice(1).map(sl => sl.start_frame) : []));
+    SMP.selMarker = null;
     const mono = s.slicing_settings ? s.slicing_settings.mono : true;
     if ($('se-mono')) $('se-mono').checked = mono !== false;
     $('se-name').textContent = path.split('/').pop();
     $('se-name').title = path;
-    $('se-info').textContent = `${seTime(SMP.buffer.duration)} · ${SMP.fileRate.toLocaleString()} Hz · ${SMP.buffer.numberOfChannels}ch · ${SMP.slices.length} slice${SMP.slices.length === 1 ? '' : 's'}`;
+    seInfo();
     say('se-msg', '');
     seUpdatePos(); seDraw(); seSync();
   } catch (e) {
     say('se-msg', 'load failed: ' + String(e.message || e).slice(0, 260));
   } finally { SMP.loading = false; seSync(); }
 }
-async function seSplitAt(sec) {
-  if (!SMP.buffer || !SMP.meta) return;
-  if (SMP.loading) return;
+function seSplitAt(sec) {
+  if (!SMP.buffer) return;
+  if (SMP.slices.length >= 16) { say('se-msg', '16 slices is the limit for a group push'); return; }
   const frame = Math.round(sec * SMP.fileRate);
   if (frame <= 0 || frame >= SMP.frames) { say('se-msg', 'put the cursor inside the sample'); return; }
   const idx = SMP.slices.findIndex(sl => frame > sl.start_frame && frame < sl.end_frame);
   if (idx < 0) { say('se-msg', 'cursor is on a slice boundary'); return; }
-  if (SMP.slices.length >= 16) { say('se-msg', '16 slices is the limit for a group apply'); return; }
-  try {
-    say('se-msg', 'splitting at ' + seTime(sec) + '…');
-    await call('split_slice', { group_index: SMP.meta.group_index, sound_index: SMP.meta.sound_index,
-      zone_index: SMP.meta.zone_index, slice_index: idx, frame });
-    await seLoad(false);
-    say('se-msg', 'slice added at ' + seTime(sec));
-  } catch (e) { say('se-msg', 'slice failed: ' + String(e.message || e).slice(0, 220)); }
+  const cut = SMP.slices[idx];
+  SMP.slices.splice(idx, 1, { start_frame: cut.start_frame, end_frame: frame }, { start_frame: frame, end_frame: cut.end_frame });
+  SMP.selMarker = idx + 1;
+  seSaveRecipe(); seSync(); seDraw(); seUpdatePos(); seInfo();
+  say('se-msg', 'slice marker added locally at ' + seBarText(frame / SMP.fileRate));
 }
-async function seApplySlices() {
-  if (!SMP.buffer || !SMP.meta || SMP.slices.length < 2 || SMP.slices.length > 16) return;
+function seRemoveMarker() {
+  const i = SMP.selMarker;
+  if (i == null || i < 1 || i >= SMP.slices.length) { say('se-msg', 'select a slice marker first'); return; }
+  const a = SMP.slices[i - 1], b = SMP.slices[i];
+  SMP.slices.splice(i - 1, 2, { start_frame: a.start_frame, end_frame: b.end_frame });
+  SMP.selMarker = null;
+  seSaveRecipe(); seSync(); seDraw(); seUpdatePos(); seInfo();
+  say('se-msg', 'marker removed locally');
+}
+function seClearSlices() {
+  if (!SMP.buffer) return;
+  SMP.slices = [{ start_frame: 0, end_frame: SMP.frames }];
+  SMP.selMarker = null; seSaveRecipe(); seSync(); seDraw(); seUpdatePos(); seInfo();
+  say('se-msg', 'local slice markers cleared; source untouched');
+}
+function seSelectMarker(dir) {
+  const n = SMP.slices.length - 1;
+  if (n < 1) return;
+  let i = SMP.selMarker == null ? (dir > 0 ? 1 : n) : SMP.selMarker + dir;
+  i = Math.max(1, Math.min(n, i));
+  SMP.selMarker = i;
+  SMP.cursor = SMP.slices[i].start_frame / SMP.fileRate;
+  seUpdatePos(); seSync(); seDraw();
+}
+function seNudgeMarker(dir) {
+  const i = SMP.selMarker;
+  if (!SMP.buffer || i == null || i < 1 || i >= SMP.slices.length) return;
+  const stepF = Math.max(1, Math.round(seGridSec() * SMP.fileRate));
+  const prev = SMP.slices[i - 1], cur = SMP.slices[i];
+  const next = Math.max(prev.start_frame + 1, Math.min(cur.end_frame - 1, cur.start_frame + dir * stepF));
+  if (next === cur.start_frame) return;
+  prev.end_frame = next; cur.start_frame = next;
+  SMP.cursor = next / SMP.fileRate; seSaveRecipe(); seUpdatePos(); seDraw();
+}
+async function sePush() {
+  if (SMP.pushing || !SMP.buffer || !SMP.localPath || !SMP.meta) return;
   const n = SMP.slices.length;
+  if (n < 2 || n > 16) { say('se-msg', 'choose 2–16 slices before pushing'); return; }
+  const target = Number($('se-target').value);
+  const group = SMP.groups.find(g => g.index === target);
+  if (!group) { say('se-msg', 'pick a target group'); return; }
+  if (!(window.maschine && window.maschine.uploadSample)) { say('se-msg', 'push needs the desktop app'); return; }
   const mono = $('se-mono').checked;
-  const msg = `Apply ${n} slices to a new Group${mono ? ' with Mono (Voice 1 / Choke Group 1)' : ''}?\n\nThis adds one Sound per slice to the new group and is one undo step on the unit. Save the project first if you have unsaved work.`;
+  const msg = `Push ${n} slices to ${group.name || ('Group ' + (target + 1))}${mono ? ' with Mono/choke' : ''}?\n\nThis replaces that Group’s current Sounds. A copy is uploaded; the source WAV is untouched. The current project is saved first.`;
   if (!confirm(msg)) return;
+  SMP.pushing = true; seSync();
   try {
-    say('se-msg', 'creating slice group…');
-    const lg = await call('list_groups', {});
-    const target = (lg.groups || []).length;
-    await call('apply_slicing', { group_index: SMP.meta.group_index, sound_index: SMP.meta.sound_index,
-      zone_index: SMP.meta.zone_index, target: 'group', target_group_index: target,
-      mono, pattern_mode: 'none' });
-    await seLoad(false);
-    say('se-msg', `applied ${n} slices to the new group${mono ? ' — sounds are mono with choke group 1' : ''}`);
+    const host = kitUnitHost(); if (!host) throw new Error('no unit host');
+    const base = SMP.samplePath.split('/').pop();
+    const ext = (base.match(/\.[^.]+$/) || ['.wav'])[0];
+    const stem = base.slice(0, base.length - ext.length);
+    const name = (kitSafeName(stem, 'chop') + ' chop ' + Date.now().toString(36) + ext);
+    const dir = SMP.samplePath.slice(0, SMP.samplePath.lastIndexOf('/'));
+    say('se-msg', 'uploading a source copy…');
+    await window.maschine.uploadSample(host, SMP.localPath, dir, name);
+    const copyPath = dir + '/' + name;
+    const proj = await call('get_project', {});
+    if (!proj.file) throw new Error('save the project on the unit first');
+    if (proj.modified) await call('save_project', { path: proj.file, overwrite: true }, 120000);
+    say('se-msg', 'loading the copy into ' + (group.name || 'target') + '…');
+    await call('load_into_sound', { group_index: target, sound_index: 0, path: copyPath }, 120000);
+    const cuts = SMP.slices.slice(1).map(sl => sl.start_frame);
+    for (const frame of cuts) {
+      const gm = await call('get_sampler', { group_index: target, sound_index: 0 });
+      const sm = gm.sampler; if (!sm) throw new Error('copy did not load a Sampler');
+      const zone = (sm.zones || []).find(z => z.focused) || (sm.zones || [])[0] || {};
+      const sls = (sm.focused_zone_slicing && sm.focused_zone_slicing.slices) || [];
+      const idx = sls.findIndex(sl => frame > sl.start_frame && frame < sl.end_frame);
+      if (idx < 0) continue;
+      await call('split_slice', { group_index: target, sound_index: 0, zone_index: zone.index || 0, slice_index: idx, frame });
+    }
+    const fm = await call('get_sampler', { group_index: target, sound_index: 0 });
+    const fs = (fm.sampler && fm.sampler.focused_zone_slicing && fm.sampler.focused_zone_slicing.slices) || [];
+    if (fs.length !== n) throw new Error(`copy ended with ${fs.length} slices, expected ${n}`);
+    const fz = (fm.sampler.zones || []).find(z => z.focused) || (fm.sampler.zones || [])[0] || {};
+    await call('apply_slicing', { group_index: target, sound_index: 0, zone_index: fz.index || 0,
+      target: 'group', target_group_index: target, mono, pattern_mode: 'none' }, 120000);
+    try { SMP.groups = (await call('list_groups', {})).groups || SMP.groups; seFillTargets(); } catch (e) {}
+    const p2 = await call('get_project', {});
+    if (p2.file && p2.modified) await call('save_project', { path: p2.file, overwrite: true }, 120000);
+    say('se-msg', `pushed ${n} slices to ${group.name || ('Group ' + (target + 1))}${mono ? ' (Mono/choke)' : ''}; source WAV untouched`);
     health();
-  } catch (e) { say('se-msg', 'apply failed: ' + String(e.message || e).slice(0, 240)); }
+  } catch (e) {
+    say('se-msg', 'push failed: ' + String(e.message || e).slice(0, 260));
+  } finally { SMP.pushing = false; seSync(); }
 }
 function seOpen() {
   requestAnimationFrame(seResize);
@@ -2530,19 +2748,63 @@ function sampleBind() {
   const load = $('se-load'); if (!load) return;
   load.onclick = () => seLoad(true);
   $('se-play').onclick = () => sePlayAt(SMP.cursor);
+  $('se-loop-play').onclick = sePlayLoop;
   $('se-stop').onclick = seStop;
   $('se-add').onclick = () => seSplitAt(SMP.cursor);
-  $('se-apply').onclick = seApplySlices;
+  $('se-remove').onclick = seRemoveMarker;
+  $('se-clear').onclick = seClearSlices;
+  $('se-apply').onclick = sePush;
   $('se-zoom').oninput = () => { SMP.zoom = +$('se-zoom').value; seDraw(); };
   $('se-scroll').oninput = () => { SMP.scroll = +$('se-scroll').value / 1000; seDraw(); };
+  $('se-bpm').oninput = e => {
+    SMP.bpm = Math.max(20, Math.min(300, Number(e.target.value) || 120));
+    if (SMP.buffer) { SMP.bars = (SMP.buffer.duration * SMP.bpm) / 240; if ($('se-bars')) $('se-bars').value = String(Math.round(SMP.bars * 4) / 4); }
+    seInfo(); seUpdatePos(); seDraw();
+  };
+  $('se-bars').oninput = e => {
+    SMP.bars = Math.max(0.25, Math.min(64, Number(e.target.value) || 8));
+    if (SMP.buffer) { SMP.bpm = Math.max(20, Math.min(300, (SMP.bars * 4 * 60) / Math.max(0.001, SMP.buffer.duration))); if ($('se-bpm')) $('se-bpm').value = SMP.bpm.toFixed(3); }
+    seInfo(); seUpdatePos(); seDraw();
+  };
+  $('se-target').onchange = e => { SMP.targetGroup = Number(e.target.value); seSync(); };
+  $('se-loop').onchange = e => {
+    if (SMP.src) { SMP.src.loop = e.target.checked; SMP.looping = e.target.checked; }
+  };
+  $('se-metro').onchange = e => {
+    if (SMP.playing) { if (e.target.checked) seMetroStart(SMP.pos); else seMetroStop(); }
+  };
   const c = $('se-canvas');
   c.onclick = ev => {
+    const hit = seMarkerAt(ev);
+    if (hit != null && !ev.shiftKey) { SMP.selMarker = hit; SMP.cursor = SMP.slices[hit].start_frame / SMP.fileRate; seUpdatePos(); seSync(); seDraw(); return; }
     const sec = seXToSec(ev);
     if (ev.shiftKey) { SMP.cursor = sec; seUpdatePos(); seDraw(); seSplitAt(sec); return; }
-    SMP.cursor = sec; sePlayAt(sec);
+    SMP.cursor = sec; SMP.selMarker = null; seSync(); sePlayAt(sec);
   };
-  c.oncontextmenu = ev => { ev.preventDefault(); const sec = seXToSec(ev); SMP.cursor = sec; seUpdatePos(); seDraw(); seSplitAt(sec); };
+  c.oncontextmenu = ev => { ev.preventDefault(); const sec = seXToSec(ev); SMP.cursor = sec; seUpdatePos(); seSplitAt(sec); };
   window.addEventListener('resize', () => { if (document.querySelector('#sample.active')) requestAnimationFrame(seResize); });
+  window.addEventListener('keydown', e => {
+    if (!document.querySelector('#sample.active')) return;
+    const tag = document.activeElement && document.activeElement.tagName;
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const qi = SE_CODES.indexOf(e.code);
+    if (qi >= 0 && !e.shiftKey) {
+      if (SMP.slices[qi]) { e.preventDefault(); sePlaySlice(qi); }
+      return;
+    }
+    if (e.code === 'Space') { e.preventDefault(); if (SMP.playing) seStop(); else sePlayLoop(); }
+    else if (e.code === 'KeyM') { e.preventDefault(); const cb = $('se-metro'); cb.checked = !cb.checked; cb.onchange({ target: cb }); }
+    else if (e.code === 'KeyL') { e.preventDefault(); const cb = $('se-loop'); cb.checked = !cb.checked; cb.onchange({ target: cb }); }
+    else if (e.code === 'Enter') { e.preventDefault(); seSplitAt(SMP.cursor); }
+    else if (e.code === 'Delete' || e.code === 'Backspace') { e.preventDefault(); seRemoveMarker(); }
+    else if (e.code === 'Tab') { e.preventDefault(); seSelectMarker(e.shiftKey ? -1 : 1); }
+    else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+      e.preventDefault(); const dir = e.code === 'ArrowLeft' ? -1 : 1;
+      if (e.shiftKey) seNudgeMarker(dir);
+      else { SMP.cursor = Math.max(0, Math.min(SMP.buffer ? SMP.buffer.duration : 0, SMP.cursor + dir * seGridSec())); seUpdatePos(); seDraw(); }
+    }
+  });
   seSync();
 }
 

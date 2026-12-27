@@ -23,6 +23,21 @@ const DEMO = args.includes('--demo');
 const WIN_W = parseInt(argVal('width') || '1440', 10);
 const WIN_H = parseInt(argVal('height') || '900', 10);
 
+// One assistant process per userData directory. A second launch (or a second
+// `npx electron .` from the source tree) just focuses the existing window.
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  });
+}
+
 let sid = null;
 
 async function post(payload, timeoutMs = 60000) {
@@ -721,16 +736,18 @@ function createWindow() {
   return win;
 }
 
-app.whenReady().then(() => {
-  // WebMIDI + file access inside our own window only.
-  session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(true));
-  session.defaultSession.setPermissionCheckHandler(() => true);
-  createWindow();
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+if (gotLock) {
+  app.whenReady().then(() => {
+    // WebMIDI + file access inside our own window only.
+    session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(true));
+    session.defaultSession.setPermissionCheckHandler(() => true);
+    createWindow();
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
   });
-});
 
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
-});
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit();
+  });
+}

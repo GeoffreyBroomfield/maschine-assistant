@@ -15,7 +15,7 @@ Electron (macOS; plus a Windows build target), ad-hoc signed, installed as `~/Ap
 |---|---|
 | **Arranger** | Maschine Timeline: scenes (one pattern per group) on the left, sections on the right. Drag scenes onto the timeline, drag sections to reorder, drag a section edge to resize. **Follow** polls `get_transport` at ~20 Hz and interpolates the playhead between polls. A **Stems** panel on the right bounces each group as one stem or as one per playing Sound, for the whole section arrangement — see [docs/STEMS.md](docs/STEMS.md). |
 | **Kit** | Three columns — sample browser (This Mac / Maschine+), a 4×4 pad grid, pad settings. Drag audio onto pads, audition with WebAudio, save/load `.kit` recipes, and **Send to Maschine**: uploads samples over SSH, rescans, creates the group, loads each pad, applies level/pan/tune/polyphony/envelope, saves the `.mxgrp`. |
-| **Sample** | Focused Sampler waveform from the card, click-to-audition, zoom/scroll, slice markers and **Apply to new group** with Mono (Voice 1 / Choke 1). See [docs/SAMPLE.md](docs/SAMPLE.md). |
+| **Sample** | Focused Sampler waveform from the card, bar ruler and click, local non-destructive slice markers, QWERTY slice audition, and **Push to group** with Mono (Voice 1 / Choke 1) into the selected Group. See [docs/SAMPLE.md](docs/SAMPLE.md). |
 | **Piano Roll** | FL-style canvas roll for the focused group/pattern: draw, move, resize, marquee, undo/redo, velocity lane, scale lock, chord stamp + draggable palette (linked chord blocks). **Commit → new pattern**. |
 | **Synth** | Reads the focused sound's plug-in parameter pages (`get_parameters`) and writes knobs with `set_parameters`; pattern **modulation** lane plus project **parameter snapshots** and perform/morph settings. Optional follow. |
 | **Project** | Copies the open `.mxprj` and every referenced sample to `Documents/Maschine Assistant/Snapshots`, lists and restores them, and can auto-snapshot before Send/Bounce. See [docs/PROJECT.md](docs/PROJECT.md). |
@@ -51,6 +51,7 @@ meter from `get_performance` / `get_master_routing`.
 
 ```sh
 open "$HOME/Applications/Maschine Assistant.app"     # installed copy
+# The app holds a single-instance lock; launching it again focuses the existing window.
 
 # from source
 npm install
