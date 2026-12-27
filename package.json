@@ -18,7 +18,8 @@
       "preload.js",
       "index.html",
       "chords.json",
-      "package.json"
+      "package.json",
+      "tools/drum_tags.py"
     ],
     "directories": {
       "output": "dist"

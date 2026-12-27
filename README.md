@@ -18,6 +18,7 @@ Electron (macOS; plus a Windows build target), ad-hoc signed, installed as `~/Ap
 | **Piano Roll** | FL-style canvas roll for the focused group/pattern: draw, move, resize, marquee, undo/redo, velocity lane, scale lock, chord stamp + draggable palette (linked chord blocks). **Commit → new pattern**. |
 | **Synth** | Reads the focused sound's plug-in parameter pages (`get_parameters`) and writes knobs with `set_parameters`; pattern **modulation** lane plus project **parameter snapshots** and perform/morph settings. Optional follow. |
 | **Project** | Copies the open `.mxprj` and every referenced sample to `Documents/Maschine Assistant/Snapshots`, lists and restores them, and can auto-snapshot before Send/Bounce. See [docs/PROJECT.md](docs/PROJECT.md). |
+| **Tags** | Conservative drum-library tagging over SSH: scans `User Content/drums`, proposes only clear folder/filename tags, exports the unmatched review list, and writes to the library DB after backing it up and restarting Maschine. See [docs/TAGS.md](docs/TAGS.md). |
 | **Tools** | Every MCP tool with its input schema and a raw JSON call box. The escape hatch. |
 
 ![Arranger](arranger-demo.png)
@@ -25,6 +26,7 @@ Electron (macOS; plus a Windows build target), ad-hoc signed, installed as `~/Ap
 ![Project snapshots](docs/project-tab.png)
 ![Synth modulation](docs/synth-mod.png)
 ![Piano Roll](roll-demo.png)
+![Drum tags](docs/tags-tab.png)
 
 The footer of every tab shows engine state, CPU load, audio-overload count and the master peak
 meter from `get_performance` / `get_master_routing`.
@@ -54,7 +56,7 @@ env -u ELECTRON_RUN_AS_NODE npx electron .            # Electron sets ELECTRON_R
 env -u ELECTRON_RUN_AS_NODE npx electron . --demo --screenshot=/tmp/shot.png
 ```
 
-Flags: `--mcp=<url>`, `--demo`, `--width=`, `--height=`, `--screenshot=<png>`.
+Flags: `--mcp=<url>`, `--demo`, `--tab=<tab>`, `--width=`, `--height=`, `--screenshot=<png>`, `--shot-delay=<ms>`.
 Environment: `MASCHINE_MCP=<url>`.
 
 Browser dev fallback (no Electron, no local-disk or drag features):
@@ -86,6 +88,7 @@ server.py      browser dev fallback
 skin/          recolor.py for the Maschine+ Custom Resources skin (+ docs/SKIN.md)
 docs/          ARCHITECTURE, MCP, ARRANGER, SKIN, STEMS, PROJECT, SYNTH
 lab/tap/       pass-through VST3 audio tap over the USB Ethernet link (see lab/tap/README.md)
+tools/         drum_tags.py — conservative tag planner/applier run on the Maschine+ over SSH
 ```
 
 ## Safety
@@ -102,6 +105,9 @@ lab/tap/       pass-through VST3 audio tap over the USB Ethernet link (see lab/t
   action if the snapshot is incomplete. See [docs/PROJECT.md](docs/PROJECT.md).
 - Sample uploads stage to a temporary name and rename into place, so a dropped SSH connection
   does not replace the real sample with a half file.
+- **Tags → Apply** stops and restarts Maschine and edits the library database. It takes a
+  backup of `/ni/db3-database` first and aborts if the scan count changed; save an open project
+  before applying. The pass only writes the clear folder/filename tags and lists the rest.
 
 ## Known limits
 

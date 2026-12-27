@@ -179,6 +179,7 @@
   <button data-tab="kit" class="active" data-ico="grid">Kit</button>
   <button data-tab="synth" data-ico="wave">Synth</button>
   <button data-tab="project" data-ico="save">Project</button>
+  <button data-tab="tags" data-ico="tag">Tags</button>
   <button data-tab="tools" data-ico="sliders">Tools</button>
 </nav>
 <main>
@@ -489,6 +490,27 @@
   </div>
 </section>
 
+<section id="tags">
+  <div class="row">
+    <button id="tg-scan" class="pri" data-ico="refresh">Scan drum tags</button>
+    <button id="tg-apply" data-ico="check" disabled>Apply high-confidence tags</button>
+    <button id="tg-export" data-ico="download" disabled>Export review CSV</button>
+    <span class="muted" id="tg-msg"></span>
+  </div>
+  <div class="hint">Conservative pass: only clear folder names and clear leading filename tokens become tags. Every other sample is listed for review and left untouched. Applying restarts the Maschine app, backs up /ni/db3-database, and writes to the library database.</div>
+  <div class="row" style="margin:4px 0 8px"><span class="tag" id="tg-summary">not scanned</span></div>
+  <div class="split">
+    <div>
+      <div class="muted" style="margin-bottom:4px">Proposed tags</div>
+      <div class="list" id="tg-cats" style="max-height:58vh"></div>
+    </div>
+    <div>
+      <div class="muted" style="margin-bottom:4px">Needs review by kit</div>
+      <div class="list" id="tg-unmatched" style="max-height:58vh"></div>
+    </div>
+  </div>
+</section>
+
 <section id="tools">
   <div class="split">
     <div>
@@ -606,6 +628,7 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   if (b.dataset.tab === 'project') projLoad();
   if (b.dataset.tab === 'kit') requestAnimationFrame(layoutKitStage);
   if (b.dataset.tab === 'arranger') arrLoad();
+  if (b.dataset.tab === 'tags') tgOpen();
 });
 
 /* ---------- samples: local disk | Maschine+ ---------- */
@@ -2281,6 +2304,7 @@ const _ICONS = {
   send: '<path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/>',
   up: '<path d="M12 19V5"/><path d="M5 12l7-7 7 7"/>',
   star: '<path d="M12 3l2.6 6 6.4.5-4.9 4.2 1.5 6.3L12 16.9 6.4 20l1.5-6.3L3 9.5 9.4 9z"/>',
+  tag: '<path d="M20 12l-8 8-9-9V4h7l10 10z"/><circle cx="7" cy="7" r="1.2"/>',
   copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
   minus: '<path d="M5 12h14"/>',
   left: '<path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/>',
@@ -2844,6 +2868,65 @@ function arrBind() {
     else if (AR.dragSec != null) { e.preventDefault(); const from = AR.dragSec; AR.dragSec = null; await arrMoveSection(from, AR.sections.length ? AR.sections[AR.sections.length - 1].index : from); }
   });
 }
+
+/* ---------- drum tags (conservative, folder/filename-based) ---------- */
+const TG = { plan: null, busy: false };
+function tgSetBusy(on) {
+  TG.busy = on;
+  $('tg-scan').disabled = on;
+  $('tg-export').disabled = on || !TG.plan || !TG.plan.unmatched;
+  $('tg-apply').disabled = on || !TG.plan || !TG.plan.matched;
+}
+function tgRender() {
+  const p = TG.plan;
+  if (!p) { $('tg-summary').textContent = 'not scanned'; $('tg-cats').innerHTML = ''; $('tg-unmatched').innerHTML = ''; tgSetBusy(TG.busy); return; }
+  $('tg-summary').textContent = `${p.total.toLocaleString()} indexed · ${p.already_tagged.toLocaleString()} already tagged · ${p.matched.toLocaleString()} high-confidence · ${p.unmatched.toLocaleString()} need review`;
+  $('tg-cats').innerHTML = (p.suggested || []).length
+    ? p.suggested.map(x => `<div class="rowitem"><span class="nm">${esc(x.tag)}</span><span class="meta">${x.count.toLocaleString()}</span></div>`).join('')
+    : '<div class="rowitem muted">no high-confidence matches</div>';
+  $('tg-unmatched').innerHTML = (p.unmatched_by_kit || []).length
+    ? p.unmatched_by_kit.map(x => `<div class="rowitem"><span class="nm">${esc(x.kit || '(no kit)')}</span><span class="meta">${x.count.toLocaleString()}</span></div>`).join('')
+    : '<div class="rowitem muted">everything matched</div>';
+  tgSetBusy(TG.busy);
+}
+async function tgScan() {
+  if (TG.busy) return;
+  if (!(window.maschine && window.maschine.scanDrumTags)) { say('tg-msg', 'SSH scanning is only in the desktop app'); return; }
+  tgSetBusy(true); say('tg-msg', 'scanning the library database…');
+  try {
+    TG.plan = await window.maschine.scanDrumTags();
+    say('tg-msg', `ready — ${TG.plan.matched.toLocaleString()} tags proposed, ${TG.plan.unmatched.toLocaleString()} for review`);
+  } catch (e) { say('tg-msg', 'scan failed: ' + String(e.message || e).slice(0, 240)); }
+  tgRender();
+}
+function tgOpen() { if (!TG.plan && !TG.busy) tgScan(); }
+function tgCsvCell(v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }
+async function tgExport() {
+  if (!TG.plan || !(window.maschine && window.maschine.saveDrumTagReview)) return;
+  const lines = [['id', 'name', 'kit', 'file', 'note']];
+  for (const s of TG.plan.unmatched_samples || []) lines.push([s.id, s.name, s.kit, s.file, 'left for review']);
+  const csv = lines.map(r => r.map(tgCsvCell).join(',')).join('\r\n');
+  try { const fp = await window.maschine.saveDrumTagReview(csv, 'drum-tag-review.csv'); if (fp) say('tg-msg', 'review CSV saved: ' + fp); }
+  catch (e) { say('tg-msg', 'export failed: ' + String(e.message || e).slice(0, 200)); }
+}
+async function tgApply() {
+  const p = TG.plan;
+  if (!p || !p.matched || TG.busy) return;
+  const ok = confirm(`Apply ${p.matched.toLocaleString()} high-confidence tags?\n\nThis stops and restarts the Maschine app, backs up /ni/db3-database under Documents/Maschine Assistant/backups, and leaves ${p.unmatched.toLocaleString()} samples untagged for review. Save any open project before continuing.`);
+  if (!ok) return;
+  tgSetBusy(true); say('tg-msg', 'restarting Maschine, backing up DB and writing tags…');
+  try {
+    const r = await window.maschine.applyDrumTags({ expectedMatched: p.matched });
+    say('tg-msg', `wrote ${r.inserted.toLocaleString()} tags; backup: ${r.backupPath}. Maschine restarted; rescan for a fresh count.`);
+    TG.plan = null; tgRender(); tgSetBusy(false); await health();
+  } catch (e) {
+    say('tg-msg', 'apply failed: ' + String(e.message || e).slice(0, 300));
+    tgSetBusy(false);
+  }
+}
+$('tg-scan').onclick = tgScan;
+$('tg-apply').onclick = tgApply;
+$('tg-export').onclick = tgExport;
 
 /* ---------- boot ---------- */
 loadStemModes(); injectIcons(); health(); telemetryStart(); loadRollGroups(); loadTools(); initScaleUI(); initMIDI(); kitBind(); renderKit(); kitSettings(); refreshKitLibrary(); setTimeout(layoutKitStage, 60); loadFavorites(); listLocal(''); mProducts(); arrBind();

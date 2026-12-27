@@ -28,4 +28,7 @@ contextBridge.exposeInMainWorld('maschine', {
   createSnapshot: (cfg) => ipcRenderer.invoke('snapshots:create', cfg),
   listSnapshots: () => ipcRenderer.invoke('snapshots:list'),
   restoreSnapshot: (cfg) => ipcRenderer.invoke('snapshots:restore', cfg),
+  scanDrumTags: () => ipcRenderer.invoke('tags:scan'),
+  applyDrumTags: (cfg) => ipcRenderer.invoke('tags:apply', cfg),
+  saveDrumTagReview: (text, defaultName) => ipcRenderer.invoke('tags:saveReview', { text, defaultName }),
 });

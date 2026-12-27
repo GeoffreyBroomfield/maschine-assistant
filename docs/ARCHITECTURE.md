@@ -65,6 +65,9 @@ MCP_MANUAL = true after mcp:setUrl (header selector)
 | `snapshots:create` | invoke | download the current `.mxprj`, scan it plus `get_sampler` paths for samples, download them, write `manifest.json` |
 | `snapshots:list` | invoke | list local `Documents/Maschine Assistant/Snapshots` entries with manifests |
 | `snapshots:restore` | invoke | upload the snapshot samples then the project file to their original remote paths (atomic helper) |
+| `tags:scan` | invoke | run `tools/drum_tags.py plan` over SSH; summary + unmatched review list, no DB writes |
+| `tags:apply` | invoke | stop Maschine, back up `/ni/db3-database`, write the expected tag plan, restart Maschine |
+| `tags:saveReview` | invoke | save the unmatched-samples CSV via a save dialog |
 | `shell:openPath` | invoke | reveal an output folder from the Stems or Project tab |
 
 Permissions: `session.setPermissionRequestHandler` grants `midi` (and media) to the page so
@@ -86,6 +89,7 @@ Globals (classic script, hoisted helpers):
 - `LB` — local browser (`listLocal`); `MB` — unit browser (`mProducts`, `mOpenProduct`,
   `mOpenBank`, `mOpenSub`, `browserSet` polls busy/scanning); `FAVS`.
 - `Y` — synth parameter page; `TOOLS` — tools list.
+- `TG` — tags plan, busy flag; `tagsScan`/`tagsApply`/`tagsExport` + the Tags tab.
 
 Rendering is direct DOM (`renderKit`, `arrRender*`, `renderMB`, `renderLocal`, …) plus two
 2D canvases (`drawRoll`, velocity lane). Icons are inline SVG paths in `_ICONS`, injected

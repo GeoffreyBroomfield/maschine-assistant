@@ -17,6 +17,8 @@ const MCP_PINNED = !!(argVal('mcp') || process.env.MASCHINE_MCP);
 let MCP_MANUAL = false;
 let MCP_URL = argVal('mcp') || process.env.MASCHINE_MCP || MCP_USB;
 const SHOT = argVal('screenshot');
+const TAB = argVal('tab');
+const SHOT_DELAY = parseInt(argVal('shot-delay') || '4000', 10);
 const DEMO = args.includes('--demo');
 const WIN_W = parseInt(argVal('width') || '1440', 10);
 const WIN_H = parseInt(argVal('height') || '900', 10);
@@ -256,6 +258,100 @@ function sshRun(host, remote, timeoutMs = 30000) {
     });
   });
 }
+function sshRunInput(host, remote, input, timeoutMs = 60000) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(SSH_BIN, ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=no',
+      '-o', 'ConnectTimeout=8', 'root@' + host, remote]);
+    let out = [], err = '', settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return; settled = true;
+      try { p.kill('SIGKILL'); } catch (e) {}
+      reject(new Error('ssh timeout'));
+    }, timeoutMs);
+    p.stdout.on('data', d => out.push(d));
+    p.stderr.on('data', d => { err += d; if (err.length > 4000) err = err.slice(-4000); });
+    p.on('error', e => {
+      if (settled) return; settled = true; clearTimeout(timer); reject(e);
+    });
+    p.on('close', code => {
+      if (settled) return; settled = true; clearTimeout(timer);
+      if (code === 0) resolve({ stdout: Buffer.concat(out), stderr: err });
+      else reject(new Error('ssh exit ' + code + ': ' + err.trim().slice(0, 400)));
+    });
+    p.stdin.on('error', () => {});
+    p.stdin.write(typeof input === 'string' ? input : Buffer.from(input));
+    p.stdin.end();
+  });
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function tagsHost() { return new URL(MCP_URL).hostname; }
+function tagsScript() { return fs.readFileSync(path.join(__dirname, 'tools', 'drum_tags.py'), 'utf8'); }
+
+async function waitMaschine(host, active, timeoutMs = 90000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs) {
+    let state = '';
+    try { state = (await sshRun(host, 'systemctl is-active maschine.service', 5000)).stdout.toString().trim(); } catch (e) {}
+    if (active ? state === 'active' : state !== 'active' && state !== 'activating') return state;
+    await sleep(1000);
+  }
+  throw new Error('Maschine service did not ' + (active ? 'start' : 'stop') + ' in time');
+}
+
+ipcMain.handle('tags:scan', async () => {
+  const script = tagsScript();
+  const r = await sshRunInput(tagsHost(), 'python3 - plan', script, 120000);
+  const out = r.stdout.toString().trim();
+  const i = out.lastIndexOf('\n{');
+  return JSON.parse(i >= 0 ? out.slice(i + 1) : out);
+});
+
+ipcMain.handle('tags:apply', async (_e, { expectedMatched } = {}) => {
+  const host = tagsHost();
+  const script = tagsScript();
+  let stopped = false;
+  let result = null;
+  try {
+    await sshRun(host, 'systemctl stop maschine.service', 120000);
+    stopped = true;
+    await waitMaschine(host, false, 30000);
+    const bdir = path.join(app.getPath('documents'), 'Maschine Assistant', 'backups');
+    fs.mkdirSync(bdir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const backupPath = path.join(bdir, 'drum-tags-' + stamp + '.tgz');
+    const backup = await sshRun(host, 'sync; tar -C /ni/db3-database -czf - .', 120000);
+    fs.writeFileSync(backupPath, backup.stdout);
+    const args = ['apply'];
+    if (expectedMatched != null) args.push('--expect', String(expectedMatched));
+    const r = await sshRunInput(host, 'python3 - ' + args.join(' '), script, 180000);
+    const out = r.stdout.toString().trim();
+    const i = out.lastIndexOf('\n{');
+    result = JSON.parse(i >= 0 ? out.slice(i + 1) : out);
+    await sshRun(host, 'chown ni-maschine:ni-maschine /ni/db3-database/komplete.db3*', 30000).catch(() => {});
+    result.backupPath = backupPath;
+  } finally {
+    if (stopped) {
+      try {
+        await sshRun(host, 'systemctl start maschine.service', 60000);
+        await waitMaschine(host, true, 90000);
+      } catch (e) {
+        throw new Error('Maschine service did not restart after tagging: ' + String(e.message || e));
+      }
+      sid = null;
+    }
+  }
+  return result;
+});
+
+ipcMain.handle('tags:saveReview', async (_e, { text, defaultName } = {}) => {
+  const r = await dialog.showSaveDialog({ defaultPath: defaultName || 'drum-tag-review.csv',
+    filters: [{ name: 'CSV', extensions: ['csv'] }] });
+  if (r.canceled || !r.filePath) return null;
+  fs.writeFileSync(r.filePath, String(text || ''), 'utf8');
+  return r.filePath;
+});
+
 function sshCatToFile(host, remote, dest, timeoutMs = 180000) {
   return new Promise((resolve, reject) => {
     const p = spawn(SSH_BIN, ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=no',
@@ -589,10 +685,13 @@ function createWindow() {
           console.error('screenshot failed', e);
         }
         app.quit();
-      }, 4000);
+      }, SHOT_DELAY);
     });
   }
-  win.loadFile(path.join(__dirname, 'index.html'), DEMO ? { query: { demo: '1' } } : undefined);
+  const query = {};
+  if (DEMO) query.demo = '1';
+  if (TAB) query.tab = TAB;
+  win.loadFile(path.join(__dirname, 'index.html'), Object.keys(query).length ? { query } : undefined);
   return win;
 }
 
