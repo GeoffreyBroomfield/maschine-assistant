@@ -15,6 +15,7 @@ Electron (macOS; plus a Windows build target), ad-hoc signed, installed as `~/Ap
 |---|---|
 | **Arranger** | Maschine Timeline: scenes (one pattern per group) on the left, sections on the right. Drag scenes onto the timeline, drag sections to reorder, drag a section edge to resize. **Follow** polls `get_transport` at ~20 Hz and interpolates the playhead between polls. A **Stems** panel on the right bounces each group as one stem or as one per playing Sound, for the whole section arrangement — see [docs/STEMS.md](docs/STEMS.md). |
 | **Kit** | Three columns — sample browser (This Mac / Maschine+), a 4×4 pad grid, pad settings. Drag audio onto pads, audition with WebAudio, save/load `.kit` recipes, and **Send to Maschine**: uploads samples over SSH, rescans, creates the group, loads each pad, applies level/pan/tune/polyphony/envelope, saves the `.mxgrp`. |
+| **Sample** | Focused Sampler waveform from the card, click-to-audition, zoom/scroll, slice markers and **Apply to new group** with Mono (Voice 1 / Choke 1). See [docs/SAMPLE.md](docs/SAMPLE.md). |
 | **Piano Roll** | FL-style canvas roll for the focused group/pattern: draw, move, resize, marquee, undo/redo, velocity lane, scale lock, chord stamp + draggable palette (linked chord blocks). **Commit → new pattern**. |
 | **Synth** | Reads the focused sound's plug-in parameter pages (`get_parameters`) and writes knobs with `set_parameters`; pattern **modulation** lane plus project **parameter snapshots** and perform/morph settings. Optional follow. |
 | **Project** | Copies the open `.mxprj` and every referenced sample to `Documents/Maschine Assistant/Snapshots`, lists and restores them, and can auto-snapshot before Send/Bounce. See [docs/PROJECT.md](docs/PROJECT.md). |
@@ -26,6 +27,7 @@ Electron (macOS; plus a Windows build target), ad-hoc signed, installed as `~/Ap
 ![Project snapshots](docs/project-tab.png)
 ![Synth modulation](docs/synth-mod.png)
 ![Piano Roll](roll-demo.png)
+![Sample editor](docs/sample-tab.png)
 ![Drum tags](docs/tags-tab.png)
 
 The footer of every tab shows engine state, CPU load, audio-overload count and the master peak
@@ -105,6 +107,7 @@ tools/         drum_tags.py — conservative tag planner/applier run on the Masc
   action if the snapshot is incomplete. See [docs/PROJECT.md](docs/PROJECT.md).
 - Sample uploads stage to a temporary name and rename into place, so a dropped SSH connection
   does not replace the real sample with a half file.
+- **Sample** splits are written to the unit immediately and **Apply** creates a new Group; the app has no Undo button for them — use **Shift + Pad 1** on the unit. Save the open project first. See [docs/SAMPLE.md](docs/SAMPLE.md).
 - **Tags → Apply** stops and restarts Maschine and edits the library database. It takes a
   backup of `/ni/db3-database` first and aborts if the scan count changed; save an open project
   before applying. The pass only writes the clear folder/filename tags and lists the rest.

@@ -78,7 +78,10 @@ async function callRaw(tool, callArgs) {
   return res.content ? JSON.parse(res.content[0].text) : null;
 }
 
-ipcMain.handle('mcp:call', (_e, tool, callArgs) => callRaw(tool, callArgs));
+ipcMain.handle('mcp:call', async (_e, tool, callArgs) => {
+  try { return await callRaw(tool, callArgs); }
+  catch (e) { console.error('MCP call failed', tool, JSON.stringify(callArgs || {}).slice(0, 300), '::', e.message); throw e; }
+});
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) =>
   setTimeout(() => rej(new Error('timeout')), ms))]);
 async function probeUrl(url) {
@@ -382,6 +385,29 @@ function sshCatToFile(host, remote, dest, timeoutMs = 180000) {
     ws.on('finish', () => { wsDone = true; maybe(); });
   });
 }
+ipcMain.handle('sample:fetch', async (_e, { remote } = {}) => {
+  const host = tagsHost();
+  if (!stemHostOk(host) || !/^\/[^\r\n\0]+$/.test(String(remote || '')) ||
+      !/\.(wav|aif|aiff|mp3|flac|ogg|m4a|opus)$/i.test(String(remote || ''))) {
+    throw new Error('bad sample path');
+  }
+  const dir = path.join(app.getPath('userData'), 'sample-cache');
+  fs.mkdirSync(dir, { recursive: true });
+  const base = stemSafe(path.posix.basename(remote), 'sample');
+  const dest = path.join(dir, Date.now() + '-' + Math.floor(Math.random() * 1e6) + '-' + base);
+  await sshCatToFile(host, remote, dest, 300000);
+  let wav = null, frames = null;
+  try {
+    const info = wavChunks(fs.readFileSync(dest));
+    if (info) {
+      wav = info.fmt;
+      const d = info.chunks[info.dataIndex];
+      if (info.fmt.blockAlign) frames = Math.floor((d.end - d.start) / info.fmt.blockAlign);
+    }
+  } catch (e) {}
+  return { path: dest, name: path.posix.basename(remote), bytes: fs.statSync(dest).size, wav, frames };
+});
+
 function wavChunks(buf) {
   if (buf.length < 12 || buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') return null;
   let off = 12; const chunks = []; let fmt = null; let dataIndex = -1;
