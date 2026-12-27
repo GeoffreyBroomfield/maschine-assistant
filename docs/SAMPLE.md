@@ -23,6 +23,10 @@ then pushes a copy back into a Group.
 - **QWERTY 4×4** auditions the first 16 slices:
   `1 2 3 4` / `Q W E R` / `A S D F` / `Z X C V`
 - views and edits the loop against a BPM grid and a **click**
+- **16 slices** divides the loop into 16 equal local slices in one click; drag any marker
+  afterward
+- **Warp** time-stretches the loop to the **Target BPM** with **Rubber Band**, using the
+  R3 fine engine by default; the warped preview becomes the copy that Push sends
 - **Push to group** uploads a copy, applies the local slice markers to that copy, and targets
   the Group selected in the tab. It does **not** create a new Group unless you choose one.
 - source WAV is never modified; a local slice recipe is kept per source path
@@ -37,11 +41,14 @@ Sampler plays.
 3. Let **Auto bars** detect the loop length, or set **Bars** manually. The ruler and click
    follow the derived **Loop BPM**; the project tempo is kept separately as the target for a
    later warp. For `Think 3-162.wav`, Auto bars reads **4 bars at 162.00 BPM**.
-4. Add/remove/nudge local slice points while listening with the bar ruler and click.
-5. Pick the target **Group** (defaults to the source Group; Group B is used in place, no
+4. Set **Target BPM** and pick an **Elastic** engine, then **Warp** if the loop needs to
+   move to the project tempo. The source on the card is untouched; the preview and Push use
+   the warped local copy. Reload the focused sound to start again from the source.
+5. Add/remove/nudge local slice points, or press **16 slices** and drag the markers to refine.
+6. Pick the target **Group** (defaults to the source Group; Group B is used in place, no
    automatic Group C).
-6. Press **Push to group**. The app saves the project, uploads a source copy, writes the
-   slice points onto the copy, and applies them with Mono/choke into the target Group.
+7. Press **Push to group**. The app saves the project, uploads the current copy, writes the
+   slice points onto it, and applies them with Mono/choke into the target Group.
 
 ## Controls
 
@@ -54,6 +61,10 @@ Sampler plays.
 | Bars | Loop length in bars; changing it derives Loop BPM from the sample length |
 | Loop BPM | Source-loop tempo; changing it updates the Bars readout from the sample length |
 | Zoom / View | 1–32× and a scroll offset; the ruler is bar numbers |
+| Target BPM | Project tempo; the Warp target |
+| Elastic | Rubber Band engine: **Fine · R3** (default), **Fast · R2**, or **Drums · R2 crisp 6** |
+| Warp | Renders the loop at Target BPM with Rubber Band. The warped copy is what previews and Push uses. One warp per load; reload to re-warp |
+| 16 slices | Divides the loop into 16 equal local slices in one action |
 | Group | Target Group for Push; defaults to the current Group |
 | Mono/choke | On by default; Push applies `mono: true` so each slice gets Voice 1 / Choke Group 1 |
 | Add slice | Adds a local marker at the cursor (no unit call) |
@@ -99,27 +110,40 @@ The Sample tab must be active and focus must not be in a text field.
   non-destructive record of the slice points; the source WAV and its unit slice state stay
   as they were.
 
+## Elastic / warp
+
+Warp is a uniform tempo change for the whole loop: `Target BPM` versus the detected Loop BPM.
+It runs through **Rubber Band 4** on the Mac, not the per-transient SoX method that sounded
+grainy. `Fine · R3` is the default; `Fast · R2` is quicker and `Drums · R2 crisp 6` selects
+Rubber Band's drum-oriented R2 preset. The rendered file is local; the source WAV on the card
+is never overwritten. `Push` uses the warped copy and scales the local slice markers with it.
+
+Manual time-map / transient quantize at arbitrary anchors is not wired yet; this is the
+high-quality uniform warp and it can be combined with slice dragging. The unit's own sample
+editor remains the place for Normalize, reverse, fade, zone mapping, auto sampler and trimming.
+
 ## Bars vs seconds
 
 The ruler, cursor readout, and messages are in `bar.beat.16th` form. The `Bars` field is the
 loop length; from that and the sample duration the app derives the loop tempo. The loop is
 therefore always shown as the number of bars you enter, and the click runs at that loop
-tempo. The project tempo is remembered as the target tempo for the later warp/time-stretch
-stage; the chop stage does not silently retime the audio.
+tempo. The project tempo is remembered as the target tempo; Warp is explicit and never happens
+silently.
 
 ## Tested
 
 Auto bars read `/run/media/mmcblk0p1/Native Instruments/User Content/Loops/90s Jungle Folder/Think 3-162.wav`
-as **4 bars at 162.00 BPM** (5.926 s), producing four equal bar sections. The earlier
-`CHOPS 69 - 1.wav` test reads as 8 bars at 76.78 BPM. The 4-slice push test into an empty
-Group B produced four Sounds with Voice 1 and correct per-slice play ranges; Group count
-stayed at two (no Group C), the original WAV remained, and a second push to the same Group
-also succeeded. The toolbar, QWERTY audition, loop metronome, adaptive grid and marker
-dragging (with Shift snap) were checked in the running app.
+as **4 bars at 162.00 BPM** (5.926 s), producing four equal bar sections. **16 slices** then
+produced 16 equal local slices in one click, and **Warp** with **Fine · R3** rendered the
+4-bar loop at **120 BPM** in exactly 8.000 s; the marker positions scaled with it. The 4-slice
+push test into an empty Group B produced four Sounds with Voice 1 and correct per-slice play
+ranges; Group count stayed at two (no Group C), the original WAV remained, and a second push
+to the same Group also succeeded. The toolbar, QWERTY audition, loop metronome, adaptive grid
+and marker dragging (with Shift snap) were checked in the running app.
 
 ## Not yet
 
-- Time-warp / tempo quantize to the project target BPM is not implemented in this tab yet.
-  This is the chop stage; the target project tempo is preserved for that later stage.
+- Manual time-map / transient quantize at arbitrary warp anchors is not wired yet. Uniform
+  tempo warp and slice dragging are in.
 - The unit's own sample editor remains the place for Normalize, reverse, fade, zone mapping,
   auto sampler, and trimming the source before loading.

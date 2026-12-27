@@ -423,6 +423,39 @@ ipcMain.handle('sample:fetch', async (_e, { remote } = {}) => {
   return { path: dest, name: path.posix.basename(remote), bytes: fs.statSync(dest).size, wav, frames };
 });
 
+ipcMain.handle('sample:warp', async (_e, { path: src, sourceBpm, targetBpm, engine } = {}) => {
+  if (!src || !fs.existsSync(src) || !/\.wav$/i.test(src)) throw new Error('bad local source for warp');
+  const from = Number(sourceBpm), to = Number(targetBpm);
+  if (!(from > 0) || !(to > 0) || from > 400 || to > 400) throw new Error('bad warp BPM');
+  const exe = process.env.RUBBERBAND || (fs.existsSync('/opt/homebrew/bin/rubberband') ? '/opt/homebrew/bin/rubberband' : 'rubberband');
+  const dir = path.join(app.getPath('userData'), 'warp-cache');
+  fs.mkdirSync(dir, { recursive: true });
+  const base = stemSafe(path.basename(src).replace(/\.[^.]+$/, ''), 'warp');
+  const dest = path.join(dir, Date.now() + '-' + Math.floor(Math.random() * 1e6) + '-' + base + '-' + to.toFixed(2) + '.wav');
+  const mode = ['fine', 'fast', 'drums'].includes(engine) ? engine : 'fine';
+  const args = ['-q'];
+  if (mode === 'fine') args.push('-3'); else args.push('-2');
+  if (mode === 'drums') args.push('-c6');
+  args.push('-T', `${from}:${to}`, src, dest);
+  await new Promise((resolve, reject) => {
+    const p = spawn(exe, args);
+    let err = '';
+    p.stderr.on('data', d => { err += d; if (err.length > 4000) err = err.slice(-4000); });
+    p.on('error', reject);
+    p.on('close', code => code === 0 ? resolve() : reject(new Error('rubberband exit ' + code + ': ' + err.trim().slice(-300))));
+  });
+  let wav = null, frames = null;
+  try {
+    const info = wavChunks(fs.readFileSync(dest));
+    if (info) {
+      wav = info.fmt;
+      const d = info.chunks[info.dataIndex];
+      if (info.fmt.blockAlign) frames = Math.floor((d.end - d.start) / info.fmt.blockAlign);
+    }
+  } catch (e) {}
+  return { path: dest, name: path.basename(dest), bytes: fs.statSync(dest).size, wav, frames, engine: mode, sourceBpm: from, targetBpm: to };
+});
+
 function wavChunks(buf) {
   if (buf.length < 12 || buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') return null;
   let off = 12; const chunks = []; let fmt = null; let dataIndex = -1;
