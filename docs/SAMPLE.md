@@ -25,6 +25,9 @@ then pushes a copy back into a Group.
 - views and edits the loop against a BPM grid and a **click**
 - **16 slices** divides the loop into 16 equal local slices in one click; drag any marker
   afterward
+- **Detect slices** finds transients with spectral-flux onset detection and lays down the
+  strongest points as local markers, capped at the 16-slice Group limit; the **Sense** slider
+  controls how many transients are considered
 - **Warp** time-stretches the loop to the **Target BPM** with **Rubber Band**, using the
   R3 fine engine by default; the warped preview becomes the copy that Push sends
 - **Push to group** uploads a copy, applies the local slice markers to that copy, and targets
@@ -45,7 +48,8 @@ Sampler plays.
    move to the project tempo. The source on the card is untouched; the preview and Push use
    the warped local copy. Target BPM and Elastic stay editable; pressing Warp again
    re-renders from the original source.
-5. Add/remove/nudge local slice points, or press **16 slices** and drag the markers to refine.
+5. Add/remove/nudge local slice points, press **16 slices** for a grid, or press **Detect
+   slices** for transient-based markers; drag the markers to refine.
 6. Pick the target **Group** (defaults to the source Group; Group B is used in place, no
    automatic Group C).
 7. Press **Push to group**. The app saves the project, uploads the current copy, writes the
@@ -66,11 +70,25 @@ Sampler plays.
 | Elastic | Rubber Band engine: **Fine · R3** (default), **Fast · R2**, or **Drums · R2 crisp 6** |
 | Warp | Renders the loop at Target BPM with Rubber Band. Change Target BPM or Elastic and press Warp again; every render starts from the original source and keeps the current slice fractions |
 | 16 slices | Divides the loop into 16 equal local slices in one action |
+| Detect slices | Spectral-flux transient detection; places local markers at the strongest transients (keeps the strongest 15, so 16 slices max) |
+| Sense | Detection sensitivity; low is stricter, high finds more transients |
 | Group | Target Group for Push; defaults to the current Group |
 | Mono/choke | On by default; Push applies `mono: true` so each slice gets Voice 1 / Choke Group 1 |
 | Add slice | Adds a local marker at the cursor (no unit call) |
 | Remove marker / Clear slices | Local-only edits; source and unit slice state are untouched |
 | Push to group | Saves the project, uploads a source copy, applies markers to the copy, replaces the target Group's Sounds with the slices |
+
+## Slice modes
+
+These mirror the usual Split / Grid / Detect / Manual sample-editor model:
+
+- **Split (manual)** — click the waveform, then **Add slice** at the cursor.
+- **Grid** — **16 slices** divides the loop evenly.
+- **Detect** — **Detect slices** runs spectral-flux onset detection. The test loop finds 46
+  transients at Sense 0.50; the strongest 15 become the 16 slices.
+- **Manual edit** — drag a marker to move a boundary; Shift-drag snaps to 1/16.
+
+Detection is local and non-destructive; it never writes slice points to the unit.
 
 ## Keyboard
 
@@ -96,7 +114,8 @@ The Sample tab must be active and focus must not be in a text field.
 - **Clear slices** leaves one full-length slice and saves that choice to the per-source local
   recipe. It never touches the source file.
 - The app limits a group push to **16 slices** because a Group has 16 Sound slots. Local
-  markers beyond that cannot be pushed; clear or merge first.
+  markers beyond that cannot be pushed; clear or merge first. **Detect slices** therefore
+  keeps the 15 strongest detections and leaves the boundary at 0 and the sample end.
 - The toolbar at the top is the complete editor; right-click and Shift-click are shortcuts,
   not requirements. The **Push** button is the only primary action.
 - Markers now have visible handles and an `ew-resize` cursor on hover; dragging updates the
@@ -140,7 +159,9 @@ as **4 bars at 162.00 BPM** (5.926 s), producing four equal bar sections. **16 s
 produced 16 equal local slices in one click, and **Warp** with **Fine · R3** rendered the
 4-bar loop at **120 BPM** in exactly 8.000 s; the marker positions scaled with it. Changing
 Target BPM to **150** and re-warping produced exactly 6.400 s, and changing Elastic to
-**Drums · R2 crisp 6** then re-warping also worked with the 16 markers preserved. The 4-slice
+**Drums · R2 crisp 6** then re-warping also worked with the 16 markers preserved. Detect
+slices found 46 transients on `Think 3-162` at Sense 0.50 and produced 16 slices from the 15
+strongest; Sense 0.10 found 18 and Sense 0.90 found 63. The 4-slice
 push test into an empty Group B produced four Sounds with Voice 1 and correct per-slice play
 ranges; Group count stayed at two (no Group C), the original WAV remained, and a second push
 to the same Group also succeeded. The toolbar, QWERTY audition, loop metronome, adaptive grid

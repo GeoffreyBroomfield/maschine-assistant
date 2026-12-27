@@ -430,6 +430,9 @@
     <span class="muted" id="se-warp-msg"></span>
   </div>
   <div class="row se-toolbar">
+    <button id="se-detect" data-ico="wave" title="Find transients and place local markers at the strongest ones (max 16 slices)">Detect slices</button>
+    <label class="muted">Sense</label><input id="se-sens" type="range" min="0.1" max="0.95" step="0.05" value="0.5" style="width:90px">
+    <span class="muted" id="se-sens-val">0.50</span>
     <button id="se-add" data-ico="plus">Add slice</button>
     <button id="se-remove">Remove marker</button>
     <button id="se-clear">Clear slices</button>
@@ -441,7 +444,7 @@
     <label class="muted">View</label><input id="se-scroll" type="range" min="0" max="1000" value="0" style="width:140px">
   </div>
   <div class="samplewrap"><canvas id="se-canvas"></canvas></div>
-  <div class="hint">The toolbar is the whole editor; no right-click is needed. Click the waveform to audition · drag a cyan marker to move it (hold Shift to snap to 16ths) · 16 slices makes 16 equal local slices · Shift-click or right-click also adds a local marker · QWERTY 4×4 auditions the first 16 slices · Space plays the loop + click · M toggles click · L toggles loop · Delete removes the selected marker · Tab cycles markers. Markers are local until Push: Push uploads a copy, sets markers on the copy, and replaces the target Group with Mono/choke; the source file is untouched.</div>
+  <div class="hint">The toolbar is the whole editor; no right-click is needed. Click the waveform to audition · drag a cyan marker to move it (hold Shift to snap to 16ths) · 16 slices makes 16 equal local slices · Detect slices finds transients (Sense controls how many) · Shift-click or right-click also adds a local marker · QWERTY 4×4 auditions the first 16 slices · Space plays the loop + click · M toggles click · L toggles loop · Delete removes the selected marker · Tab cycles markers. Markers are local until Push: Push uploads a copy, sets markers on the copy, and replaces the target Group with Mono/choke; the source file is untouched.</div>
 </section>
 
 <section id="synth">
@@ -2316,6 +2319,7 @@ const SMP = {
   bpm: 120, bars: 8, targetBpm: 120, groups: [], targetGroup: null, selMarker: null, pushing: false, drag: null, suppressClick: 0,
   metroTimer: null, metroNext: 0, metroStart: 0, metroOn: false,
   warping: false, warped: false, sourceLocalPath: null, sourceFrames: 0, sourceRate: 48000, recipePath: null,
+  detecting: false, detectSens: 0.5,
 };
 
 function seCtx() {
@@ -2400,6 +2404,99 @@ function seAutoBars() {
   seSetBars(d.bars);
   say('se-msg', `auto: ${d.bars} bar${d.bars === 1 ? '' : 's'} @ ${SMP.bpm.toFixed(2)} BPM`);
 }
+// In-place radix-2 FFT; used only for the transient detector's spectral flux.
+function seFFT(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = -2 * Math.PI / len, wlR = Math.cos(ang), wlI = Math.sin(ang);
+    for (let i = 0; i < n; i += len) {
+      let wr = 1, wi = 0;
+      for (let j = 0; j < len / 2; j++) {
+        const uR = re[i + j], uI = im[i + j];
+        const vR = re[i + j + len / 2] * wr - im[i + j + len / 2] * wi;
+        const vI = re[i + j + len / 2] * wi + im[i + j + len / 2] * wr;
+        re[i + j] = uR + vR; im[i + j] = uI + vI;
+        re[i + j + len / 2] = uR - vR; im[i + j + len / 2] = uI - vI;
+        const nr = wr * wlR - wi * wlI; wi = wr * wlI + wi * wlR; wr = nr;
+      }
+    }
+  }
+}
+function seDetectSliceTimes() {
+  if (!SMP.buffer) return [];
+  const data = SMP.buffer.getChannelData(0), sr = SMP.buffer.sampleRate;
+  const N = 1024, hop = 128, nfr = Math.floor((data.length - N) / hop) + 1;
+  if (nfr < 4) return [];
+  const win = new Float32Array(N);
+  for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (N - 1));
+  const re = new Float32Array(N), im = new Float32Array(N);
+  const prev = new Float32Array(N / 2 + 1);
+  const flux = new Float32Array(nfr);
+  for (let f = 0; f < nfr; f++) {
+    const off = f * hop;
+    for (let i = 0; i < N; i++) { re[i] = data[off + i] * win[i]; im[i] = 0; }
+    seFFT(re, im);
+    let sum = 0;
+    for (let k = 0; k <= N / 2; k++) {
+      const m = Math.log1p(Math.hypot(re[k], im[k]) * 100);
+      if (f > 0) { const d = m - prev[k]; if (d > 0) sum += d; }
+      prev[k] = m;
+    }
+    flux[f] = sum;
+  }
+  let mx = 0; for (let i = 0; i < nfr; i++) if (flux[i] > mx) mx = flux[i];
+  if (!(mx > 0)) return [];
+  for (let i = 0; i < nfr; i++) flux[i] /= mx;
+  const k = Math.max(3, Math.round((0.15 * sr) / hop) | 1), half = Math.floor(k / 2);
+  const med = new Float32Array(nfr);
+  for (let i = 0; i < nfr; i++) {
+    const a = Math.max(0, i - half), b = Math.min(nfr, i + half + 1);
+    const arr = Array.from(flux.subarray(a, b)).sort((x, y) => x - y);
+    med[i] = arr[Math.floor(arr.length / 2)];
+  }
+  const sens = Math.max(0.1, Math.min(0.95, Number(SMP.detectSens) || 0.5));
+  const mult = 2.0 + (0.5 - sens) * 1.5;
+  const base = 0.08 + (0.5 - sens) * 0.10;
+  const gap = Math.max(1, Math.round((0.055 * sr) / hop));
+  const peaks = [];
+  for (let i = 1; i < nfr - 1; i++) {
+    const thr = med[i] * mult + base;
+    if (flux[i] >= thr && flux[i] >= flux[i - 1] && flux[i] > flux[i + 1]) {
+      if (!peaks.length || i - peaks[peaks.length - 1] >= gap) peaks.push(i);
+    }
+  }
+  const dur = SMP.buffer.duration;
+  const out = [];
+  for (const i of peaks) {
+    const t = (i * hop + N / 2) / sr;
+    if (t < 0.02 || t > dur - 0.02) continue;
+    out.push({ t, strength: flux[i] });
+  }
+  return out;
+}
+async function seDetectSlices() {
+  if (SMP.detecting || !SMP.buffer) return;
+  SMP.detecting = true; seSync(); say('se-msg', 'detecting transients…');
+  await new Promise(r => setTimeout(r, 20));
+  try {
+    const found = seDetectSliceTimes();
+    if (!found.length) { say('se-msg', 'no transients found — lower Sense or raise sensitivity'); return; }
+    const picked = found.slice().sort((a, b) => b.strength - a.strength).slice(0, 15).sort((a, b) => a.t - b.t);
+    const cuts = [...new Set(picked.map(o => Math.round(o.t * SMP.fileRate)))].filter(f => f > 0 && f < SMP.frames);
+    if (!cuts.length) { say('se-msg', 'no usable slice points detected'); return; }
+    seSetCuts(cuts); SMP.selMarker = null; SMP.cursor = 0; SMP.pos = 0;
+    seSaveRecipe(); seUpdatePos(); seInfo(); seSync(); seDraw();
+    say('se-msg', `detected ${found.length} transient${found.length === 1 ? '' : 's'} — kept ${cuts.length}${found.length > cuts.length ? ' strongest' : ''}`);
+  } catch (e) {
+    say('se-msg', 'detect failed: ' + String(e.message || e).slice(0, 200));
+  } finally { SMP.detecting = false; seSync(); }
+}
 function seMakeSixteen() {
   if (!SMP.buffer) return;
   const total = SMP.frames;
@@ -2444,9 +2541,12 @@ function seSync() {
   const load = $('se-load'), add = $('se-add'), apply = $('se-apply'), remove = $('se-remove'), clear = $('se-clear');
   const play = $('se-play'), stop = $('se-stop'), loopPlay = $('se-loop-play'), target = $('se-target');
   const warp = $('se-warp'), targetBpm = $('se-target-bpm'), engine = $('se-engine');
+  const detect = $('se-detect'), sens = $('se-sens');
   if (!load) return;
   load.disabled = SMP.loading;
-  add.disabled = SMP.loading || !SMP.buffer || SMP.slices.length >= 16;
+  add.disabled = SMP.loading || SMP.detecting || !SMP.buffer || SMP.slices.length >= 16;
+  if (detect) detect.disabled = SMP.loading || SMP.detecting || !SMP.buffer;
+  if (sens) sens.disabled = SMP.detecting || !SMP.buffer;
   remove.disabled = SMP.loading || !SMP.buffer || SMP.selMarker == null;
   clear.disabled = SMP.loading || !SMP.buffer || SMP.slices.length < 2;
   play.disabled = SMP.loading || !SMP.buffer;
@@ -2910,6 +3010,8 @@ function sampleBind() {
   };
   $('se-auto').onclick = seAutoBars;
   $('se-sixteen').onclick = seMakeSixteen;
+  $('se-detect').onclick = seDetectSlices;
+  $('se-sens').oninput = e => { SMP.detectSens = Number(e.target.value) || 0.5; if ($('se-sens-val')) $('se-sens-val').textContent = SMP.detectSens.toFixed(2); };
   $('se-target-bpm').oninput = e => { SMP.targetBpm = Math.max(20, Math.min(400, Number(e.target.value) || 120)); seSync(); };
   $('se-warp').onclick = seWarp;
   $('se-target').onchange = e => { SMP.targetGroup = Number(e.target.value); seSync(); };
