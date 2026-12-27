@@ -423,7 +423,7 @@ ipcMain.handle('sample:fetch', async (_e, { remote } = {}) => {
   return { path: dest, name: path.posix.basename(remote), bytes: fs.statSync(dest).size, wav, frames };
 });
 
-ipcMain.handle('sample:warp', async (_e, { path: src, sourceBpm, targetBpm, engine } = {}) => {
+ipcMain.handle('sample:warp', async (_e, { path: src, sourceBpm, targetBpm, engine, timeMap, duration } = {}) => {
   if (!src || !fs.existsSync(src) || !/\.wav$/i.test(src)) throw new Error('bad local source for warp');
   const from = Number(sourceBpm), to = Number(targetBpm);
   if (!(from > 0) || !(to > 0) || from > 400 || to > 400) throw new Error('bad warp BPM');
@@ -436,14 +436,26 @@ ipcMain.handle('sample:warp', async (_e, { path: src, sourceBpm, targetBpm, engi
   const args = ['-q'];
   if (mode === 'fine') args.push('-3'); else args.push('-2');
   if (mode === 'drums') args.push('-c6');
-  args.push('-T', `${from}:${to}`, src, dest);
-  await new Promise((resolve, reject) => {
-    const p = spawn(exe, args);
-    let err = '';
-    p.stderr.on('data', d => { err += d; if (err.length > 4000) err = err.slice(-4000); });
-    p.on('error', reject);
-    p.on('close', code => code === 0 ? resolve() : reject(new Error('rubberband exit ' + code + ': ' + err.trim().slice(-300))));
-  });
+  let mapPath = null;
+  if (timeMap && Number(duration) > 0) {
+    mapPath = dest + '.timemap';
+    fs.writeFileSync(mapPath, String(timeMap));
+    args.push('-M', mapPath, '-D', String(Number(duration)));
+  } else {
+    args.push('-T', `${from}:${to}`);
+  }
+  args.push(src, dest);
+  try {
+    await new Promise((resolve, reject) => {
+      const p = spawn(exe, args);
+      let err = '';
+      p.stderr.on('data', d => { err += d; if (err.length > 4000) err = err.slice(-4000); });
+      p.on('error', reject);
+      p.on('close', code => code === 0 ? resolve() : reject(new Error('rubberband exit ' + code + ': ' + err.trim().slice(-300))));
+    });
+  } finally {
+    if (mapPath) { try { fs.unlinkSync(mapPath); } catch (e) {} }
+  }
   let wav = null, frames = null;
   try {
     const info = wavChunks(fs.readFileSync(dest));

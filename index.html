@@ -411,27 +411,36 @@
     <button id="se-loop-play" data-ico="play">Loop + click</button>
     <label class="muted"><input type="checkbox" id="se-loop" checked> loop</label>
     <label class="muted"><input type="checkbox" id="se-metro" checked> click</label>
-    <label class="muted">Loop BPM</label><input id="se-bpm" type="number" min="20" max="400" step="0.01" value="120" style="width:78px" title="Source-loop tempo; derived from the Bars field and the sample length">
-    <label class="muted">Bars</label><input id="se-bars" type="number" min="0.25" max="64" step="0.25" value="8" style="width:62px" title="Loop length in bars; drives the bar ruler and the metronome">
+    <label class="muted" for="se-bpm">Loop BPM</label><input id="se-bpm" type="number" min="20" max="400" step="0.01" value="120" style="width:78px" title="Source-loop tempo; derived from the Bars field and the sample length">
+    <label class="muted" for="se-bars">Bars</label><input id="se-bars" type="number" min="0.25" max="64" step="0.25" value="8" style="width:62px" title="Loop length in bars; drives the bar ruler and the metronome">
     <button id="se-auto" data-ico="refresh" title="Detect the loop's bar count and tempo">Auto bars</button>
     <button id="se-sixteen" data-ico="grid" title="Divide the loop into 16 equal local slices">16 slices</button>
     <span class="spacer"></span>
-    <label class="muted">Group</label><select id="se-target" style="min-width:100px"></select>
+    <label class="muted" for="se-target">Group</label><select id="se-target" style="min-width:100px"></select>
     <label class="muted"><input type="checkbox" id="se-mono" checked> Mono/choke</label>
   </div>
   <div class="row se-toolbar">
-    <label class="muted">Target BPM</label><input id="se-target-bpm" type="number" min="20" max="400" step="0.01" value="120" style="width:78px" title="Project tempo; the warp target">
-    <label class="muted">Elastic</label><select id="se-engine" style="min-width:120px">
+    <label class="muted" for="se-target-bpm">Target BPM</label><input id="se-target-bpm" type="number" min="20" max="400" step="0.01" value="120" style="width:78px" title="Project tempo; the warp target">
+    <label class="muted" for="se-engine">Elastic</label><select id="se-engine" style="min-width:120px">
       <option value="fine">Fine · R3</option>
       <option value="fast">Fast · R2</option>
       <option value="drums">Drums · R2 crisp 6</option>
     </select>
     <button id="se-warp" data-ico="refresh" disabled>Warp</button>
+    <label class="muted" for="se-qgrid">Grid</label><select id="se-qgrid" style="min-width:72px">
+      <option value="1">1/4</option>
+      <option value="2">1/8</option>
+      <option value="4" selected>1/16</option>
+      <option value="8">1/32</option>
+    </select>
+    <label class="muted" for="se-qstrength">Strength</label><input id="se-qstrength" type="range" min="0" max="100" step="1" value="100" style="width:90px">
+    <span class="muted" id="se-qstrength-val">100%</span>
+    <button id="se-quantize" data-ico="grid" title="Use the current slice markers as warp anchors and snap them to the target grid">Quantize</button>
     <span class="muted" id="se-warp-msg"></span>
   </div>
   <div class="row se-toolbar">
     <button id="se-detect" data-ico="wave" title="Find transients and place local markers at the strongest ones (max 16 slices)">Detect slices</button>
-    <label class="muted">Sense</label><input id="se-sens" type="range" min="0.1" max="0.95" step="0.05" value="0.5" style="width:90px">
+    <label class="muted" for="se-sens">Sense</label><input id="se-sens" type="range" min="0.1" max="0.95" step="0.05" value="0.5" style="width:90px">
     <span class="muted" id="se-sens-val">0.50</span>
     <button id="se-add" data-ico="plus">Add slice</button>
     <button id="se-remove">Remove marker</button>
@@ -440,11 +449,11 @@
     <span class="muted" id="se-msg"></span>
   </div>
   <div class="row" style="margin-top:0">
-    <label class="muted">Zoom</label><input id="se-zoom" type="range" min="1" max="32" step="1" value="1" style="width:120px">
-    <label class="muted">View</label><input id="se-scroll" type="range" min="0" max="1000" value="0" style="width:140px">
+    <label class="muted" for="se-zoom">Zoom</label><input id="se-zoom" type="range" min="1" max="32" step="1" value="1" style="width:120px">
+    <label class="muted" for="se-scroll">View</label><input id="se-scroll" type="range" min="0" max="1000" value="0" style="width:140px">
   </div>
   <div class="samplewrap"><canvas id="se-canvas"></canvas></div>
-  <div class="hint">The toolbar is the whole editor; no right-click is needed. Click the waveform to audition · drag a cyan marker to move it (hold Shift to snap to 16ths) · 16 slices makes 16 equal local slices · Detect slices finds transients (Sense controls how many) · Shift-click or right-click also adds a local marker · QWERTY 4×4 auditions the first 16 slices · Space plays the loop + click · M toggles click · L toggles loop · Delete removes the selected marker · Tab cycles markers. Markers are local until Push: Push uploads a copy, sets markers on the copy, and replaces the target Group with Mono/choke; the source file is untouched.</div>
+  <div class="hint">The toolbar is the whole editor; no right-click is needed. Click the waveform to audition · drag a cyan marker to move it (hold Shift to snap to 16ths) · 16 slices makes 16 equal local slices · Detect slices finds transients (Sense controls how many) · Quantize warps detected/marked transients onto the chosen grid · Shift-click or right-click also adds a local marker · QWERTY 4×4 auditions the first 16 slices · Space plays the loop + click · M toggles click · L toggles loop · Delete removes the selected marker · Tab cycles markers. Markers are local until Push: Push uploads a copy, sets markers on the copy, and replaces the target Group with Mono/choke; the source file is untouched.</div>
 </section>
 
 <section id="synth">
@@ -2319,7 +2328,7 @@ const SMP = {
   bpm: 120, bars: 8, targetBpm: 120, groups: [], targetGroup: null, selMarker: null, pushing: false, drag: null, suppressClick: 0,
   metroTimer: null, metroNext: 0, metroStart: 0, metroOn: false,
   warping: false, warped: false, sourceLocalPath: null, sourceFrames: 0, sourceRate: 48000, recipePath: null,
-  detecting: false, detectSens: 0.5,
+  detecting: false, detectSens: 0.5, quantizing: false, quantizeBase: null,
 };
 
 function seCtx() {
@@ -2490,7 +2499,7 @@ async function seDetectSlices() {
     const picked = found.slice().sort((a, b) => b.strength - a.strength).slice(0, 15).sort((a, b) => a.t - b.t);
     const cuts = [...new Set(picked.map(o => Math.round(o.t * SMP.fileRate)))].filter(f => f > 0 && f < SMP.frames);
     if (!cuts.length) { say('se-msg', 'no usable slice points detected'); return; }
-    seSetCuts(cuts); SMP.selMarker = null; SMP.cursor = 0; SMP.pos = 0;
+    seSetCuts(cuts); SMP.selMarker = null; SMP.cursor = 0; SMP.pos = 0; SMP.quantizeBase = null;
     seSaveRecipe(); seUpdatePos(); seInfo(); seSync(); seDraw();
     say('se-msg', `detected ${found.length} transient${found.length === 1 ? '' : 's'} — kept ${cuts.length}${found.length > cuts.length ? ' strongest' : ''}`);
   } catch (e) {
@@ -2504,7 +2513,7 @@ function seMakeSixteen() {
   const cuts = [];
   for (let i = 1; i < 16; i++) cuts.push(Math.round((total * i) / 16));
   seSetCuts(cuts);
-  SMP.selMarker = null; SMP.cursor = 0; SMP.pos = 0;
+  SMP.selMarker = null; SMP.cursor = 0; SMP.pos = 0; SMP.quantizeBase = null;
   seSaveRecipe(); seUpdatePos(); seInfo(); seSync(); seDraw();
   say('se-msg', '16 equal local slices — drag any marker to refine');
 }
@@ -2542,6 +2551,7 @@ function seSync() {
   const play = $('se-play'), stop = $('se-stop'), loopPlay = $('se-loop-play'), target = $('se-target');
   const warp = $('se-warp'), targetBpm = $('se-target-bpm'), engine = $('se-engine');
   const detect = $('se-detect'), sens = $('se-sens');
+  const quantize = $('se-quantize'), qgrid = $('se-qgrid'), qstrength = $('se-qstrength');
   if (!load) return;
   load.disabled = SMP.loading;
   add.disabled = SMP.loading || SMP.detecting || !SMP.buffer || SMP.slices.length >= 16;
@@ -2557,6 +2567,9 @@ function seSync() {
   if (targetBpm) targetBpm.disabled = SMP.warping;
   if (engine) engine.disabled = SMP.warping;
   if (warp) warp.disabled = SMP.loading || SMP.warping || !SMP.buffer || !SMP.sourceLocalPath;
+  if (quantize) quantize.disabled = SMP.loading || SMP.warping || SMP.quantizing || !SMP.buffer || !SMP.sourceLocalPath;
+  if (qgrid) qgrid.disabled = SMP.warping || SMP.quantizing;
+  if (qstrength) qstrength.disabled = SMP.warping || SMP.quantizing;
 }
 function seMetroStop() {
   if (SMP.metroTimer) { clearInterval(SMP.metroTimer); SMP.metroTimer = null; }
@@ -2788,7 +2801,7 @@ async function seLoad(force) {
       for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
       const rate = (f.wav && f.wav.sampleRate) || 0;
       const buf = await seCtx().decodeAudioData(u8.slice(0).buffer);
-      SMP.buffer = buf; SMP.samplePath = path; SMP.localPath = f.path; SMP.sourceLocalPath = f.path; SMP.recipePath = path; SMP.warped = false; SMP.audioMeta = f.wav || null;
+      SMP.buffer = buf; SMP.samplePath = path; SMP.localPath = f.path; SMP.sourceLocalPath = f.path; SMP.recipePath = path; SMP.warped = false; SMP.quantizeBase = null; SMP.audioMeta = f.wav || null;
       SMP.fileRate = rate || buf.sampleRate;
       SMP.frames = f.frames || Math.round(buf.duration * SMP.fileRate);
       SMP.sourceFrames = SMP.frames; SMP.sourceRate = SMP.fileRate;
@@ -2841,7 +2854,7 @@ function seSplitAt(sec) {
   if (idx < 0) { say('se-msg', 'cursor is on a slice boundary'); return; }
   const cut = SMP.slices[idx];
   SMP.slices.splice(idx, 1, { start_frame: cut.start_frame, end_frame: frame }, { start_frame: frame, end_frame: cut.end_frame });
-  SMP.selMarker = idx + 1;
+  SMP.selMarker = idx + 1; SMP.quantizeBase = null;
   seSaveRecipe(); seSync(); seDraw(); seUpdatePos(); seInfo();
   say('se-msg', 'slice marker added locally at ' + seBarText(frame / SMP.fileRate));
 }
@@ -2850,14 +2863,14 @@ function seRemoveMarker() {
   if (i == null || i < 1 || i >= SMP.slices.length) { say('se-msg', 'select a slice marker first'); return; }
   const a = SMP.slices[i - 1], b = SMP.slices[i];
   SMP.slices.splice(i - 1, 2, { start_frame: a.start_frame, end_frame: b.end_frame });
-  SMP.selMarker = null;
+  SMP.selMarker = null; SMP.quantizeBase = null;
   seSaveRecipe(); seSync(); seDraw(); seUpdatePos(); seInfo();
   say('se-msg', 'marker removed locally');
 }
 function seClearSlices() {
   if (!SMP.buffer) return;
   SMP.slices = [{ start_frame: 0, end_frame: SMP.frames }];
-  SMP.selMarker = null; seSaveRecipe(); seSync(); seDraw(); seUpdatePos(); seInfo();
+  SMP.selMarker = null; SMP.quantizeBase = null; seSaveRecipe(); seSync(); seDraw(); seUpdatePos(); seInfo();
   say('se-msg', 'local slice markers cleared; source untouched');
 }
 function seSelectMarker(dir) {
@@ -2877,7 +2890,7 @@ function seNudgeMarker(dir) {
   const next = Math.max(prev.start_frame + 1, Math.min(cur.end_frame - 1, cur.start_frame + dir * stepF));
   if (next === cur.start_frame) return;
   prev.end_frame = next; cur.start_frame = next;
-  SMP.cursor = next / SMP.fileRate; seSaveRecipe(); seUpdatePos(); seDraw();
+  SMP.quantizeBase = null; SMP.cursor = next / SMP.fileRate; seSaveRecipe(); seUpdatePos(); seDraw();
 }
 function seDragMarkerTo(index, ev) {
   if (!SMP.buffer || index == null || index < 1 || index >= SMP.slices.length) return false;
@@ -2890,7 +2903,7 @@ function seDragMarkerTo(index, ev) {
   frame = Math.max(prev.start_frame + 1, Math.min(cur.end_frame - 1, frame));
   if (frame === cur.start_frame) return false;
   prev.end_frame = frame; cur.start_frame = frame;
-  SMP.cursor = frame / SMP.fileRate; SMP.pos = SMP.cursor;
+  SMP.quantizeBase = null; SMP.cursor = frame / SMP.fileRate; SMP.pos = SMP.cursor;
   seUpdatePos(); seDraw();
   return true;
 }
@@ -2979,12 +2992,69 @@ async function seWarp() {
     SMP.buffer = bbuf; SMP.frames = newFrames; SMP.fileRate = rate; SMP.localPath = r.path; SMP.audioMeta = r.wav || null;
     SMP.bpm = target; SMP.warped = true; SMP.recipePath = `${SMP.samplePath}?warp=${target.toFixed(3)}:${engine}`;
     if ($('se-bpm')) $('se-bpm').value = target.toFixed(3);
-    SMP.selMarker = null; SMP.cursor = 0; SMP.pos = 0;
+    SMP.selMarker = null; SMP.cursor = 0; SMP.pos = 0; SMP.quantizeBase = null;
     say('se-warp-msg', `warped to ${target.toFixed(2)} BPM with ${engine}; ${SMP.bars} bars; preview and Push use the warped copy`);
     seUpdatePos(); seInfo(); seDraw(); seSync();
   } catch (e) {
     say('se-warp-msg', 'warp failed: ' + String(e.message || e).slice(0, 260));
   } finally { SMP.warping = false; seSync(); }
+}
+async function seQuantize() {
+  if (SMP.warping || SMP.quantizing || !SMP.buffer || !SMP.sourceLocalPath) return;
+  if (!(window.maschine && window.maschine.warpSample)) { say('se-warp-msg', 'quantize needs the desktop app'); return; }
+  const target = Math.max(20, Math.min(400, Number(SMP.targetBpm) || 0));
+  if (!target) { say('se-warp-msg', 'set Target BPM first'); return; }
+  const gridDiv = Number($('se-qgrid') && $('se-qgrid').value) || 4;
+  const strength = Math.max(0, Math.min(1, (Number($('se-qstrength') && $('se-qstrength').value) || 100) / 100));
+  const engine = ($('se-engine') && $('se-engine').value) || 'fine';
+  const sourceRate = SMP.sourceRate || SMP.fileRate;
+  const sourceFrames = SMP.sourceFrames || SMP.frames;
+  const sourceDur = sourceFrames / sourceRate;
+  const sourceBpm = Math.max(20, Math.min(400, (SMP.bars * 4 * 60) / Math.max(0.001, sourceDur)));
+  const targetDur = (SMP.bars * 4 * 60) / target;
+  const targetFrames = Math.max(1, Math.round(targetDur * sourceRate));
+  const gridFrames = (sourceRate * 60) / target / gridDiv;
+  const curFrames = Math.max(1, SMP.frames);
+  let base = SMP.quantizeBase;
+  if (!base) base = SMP.slices.slice(1).map(sl => sl.start_frame / curFrames);
+  const anchors = [];
+  let lastT = 0;
+  for (const frac of base) {
+    const srcF = Math.round(frac * sourceFrames);
+    const uniformT = frac * targetFrames;
+    const snapped = Math.round(uniformT / gridFrames) * gridFrames;
+    let tF = Math.round(uniformT + (snapped - uniformT) * strength);
+    tF = Math.max(1, Math.min(targetFrames - 1, tF));
+    if (tF <= lastT) continue;
+    lastT = tF;
+    anchors.push({ sf: Math.max(0, Math.min(sourceFrames, srcF)), tf: tF, frac });
+  }
+  const mapLines = anchors.map(a => `${a.sf} ${a.tf}`);
+  mapLines.push(`${sourceFrames} ${targetFrames}`);
+  SMP.quantizing = true; seSync();
+  try {
+    say('se-warp-msg', `quantizing ${anchors.length} marker${anchors.length === 1 ? '' : 's'} to 1/${gridDiv * 4} grid (${Math.round(strength * 100)}%)…`);
+    const r = await window.maschine.warpSample({ path: SMP.sourceLocalPath, sourceBpm, targetBpm: target, engine,
+      timeMap: mapLines.join('\n') + '\n', duration: targetDur });
+    const b64 = await window.maschine.readAudio(r.path);
+    const bin = atob(b64), u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    const bbuf = await seCtx().decodeAudioData(u8.slice(0).buffer);
+    const rate = (r.wav && r.wav.sampleRate) || sourceRate;
+    const newFrames = Number(r.frames) || Math.round(bbuf.duration * rate);
+    const scale = newFrames / targetFrames;
+    const cuts = anchors.map(a => Math.round(a.tf * scale)).filter(f => f > 0 && f < newFrames);
+    SMP.buffer = bbuf; SMP.frames = newFrames; SMP.fileRate = rate; SMP.localPath = r.path; SMP.audioMeta = r.wav || null;
+    SMP.bpm = target; SMP.warped = true; SMP.recipePath = `${SMP.samplePath}?quantize=${target.toFixed(3)}:${gridDiv}:${Math.round(strength * 100)}:${engine}`;
+    if ($('se-bpm')) $('se-bpm').value = target.toFixed(3);
+    SMP.selMarker = null; SMP.cursor = 0; SMP.pos = 0;
+    SMP.quantizeBase = base;
+    seSetCuts(cuts);
+    say('se-warp-msg', `quantized ${cuts.length} anchors to 1/${gridDiv * 4} at ${target.toFixed(2)} BPM (${Math.round(strength * 100)}% strength, ${engine})`);
+    seUpdatePos(); seInfo(); seDraw(); seSync();
+  } catch (e) {
+    say('se-warp-msg', 'quantize failed: ' + String(e.message || e).slice(0, 260));
+  } finally { SMP.quantizing = false; seSync(); }
 }
 function sampleBind() {
   const load = $('se-load'); if (!load) return;
@@ -3014,6 +3084,8 @@ function sampleBind() {
   $('se-sens').oninput = e => { SMP.detectSens = Number(e.target.value) || 0.5; if ($('se-sens-val')) $('se-sens-val').textContent = SMP.detectSens.toFixed(2); };
   $('se-target-bpm').oninput = e => { SMP.targetBpm = Math.max(20, Math.min(400, Number(e.target.value) || 120)); seSync(); };
   $('se-warp').onclick = seWarp;
+  $('se-quantize').onclick = seQuantize;
+  $('se-qstrength').oninput = e => { if ($('se-qstrength-val')) $('se-qstrength-val').textContent = Math.round(Number(e.target.value) || 0) + '%'; };
   $('se-target').onchange = e => { SMP.targetGroup = Number(e.target.value); seSync(); };
   $('se-loop').onchange = e => {
     if (SMP.src) { SMP.src.loop = e.target.checked; SMP.looping = e.target.checked; }

@@ -30,6 +30,9 @@ then pushes a copy back into a Group.
   controls how many transients are considered
 - **Warp** time-stretches the loop to the **Target BPM** with **Rubber Band**, using the
   R3 fine engine by default; the warped preview becomes the copy that Push sends
+- **Quantize** uses the current slice markers as warp anchors, maps them through a
+  Rubber Band **time map** onto the selected **Grid** at the selected **Strength**, and
+  renders the result with the R3 fine engine by default
 - **Push to group** uploads a copy, applies the local slice markers to that copy, and targets
   the Group selected in the tab. It does **not** create a new Group unless you choose one.
 - source WAV is never modified; a local slice recipe is kept per source path
@@ -49,7 +52,8 @@ Sampler plays.
    the warped local copy. Target BPM and Elastic stay editable; pressing Warp again
    re-renders from the original source.
 5. Add/remove/nudge local slice points, press **16 slices** for a grid, or press **Detect
-   slices** for transient-based markers; drag the markers to refine.
+   slices** for transient-based markers. Then pick a **Grid** and **Strength** and press
+   **Quantize** to pull the marked points onto the grid; drag the markers to refine.
 6. Pick the target **Group** (defaults to the source Group; Group B is used in place, no
    automatic Group C).
 7. Press **Push to group**. The app saves the project, uploads the current copy, writes the
@@ -72,6 +76,9 @@ Sampler plays.
 | 16 slices | Divides the loop into 16 equal local slices in one action |
 | Detect slices | Spectral-flux transient detection; places local markers at the strongest transients (keeps the strongest 15, so 16 slices max) |
 | Sense | Detection sensitivity; low is stricter, high finds more transients |
+| Grid | Quantize grid: 1/4, 1/8, 1/16 (default), 1/32 |
+| Strength | 0–100%; 100 snaps anchors all the way to the grid, 50 moves them halfway |
+| Quantize | Uses the current slice markers as Rubber Band time-map anchors and renders the quantized loop at Target BPM. Re-applying with another Strength/Grid uses the original anchor positions |
 | Group | Target Group for Push; defaults to the current Group |
 | Mono/choke | On by default; Push applies `mono: true` so each slice gets Voice 1 / Choke Group 1 |
 | Add slice | Adds a local marker at the cursor (no unit call) |
@@ -130,6 +137,20 @@ The Sample tab must be active and focus must not be in a text field.
   non-destructive record of the slice points; the source WAV and its unit slice state stay
   as they were.
 
+## Quantize / warp anchors
+
+**Quantize** is the Audio-Bend-style half of the layer: the current interior slice markers are
+the anchors. Each anchor is converted from its fraction of the loop to the target timeline,
+snapped to the selected grid (1/4, 1/8, 1/16 or 1/32), blended by **Strength**, and written
+into a Rubber Band time map. The markers then land at the snapped target frames. With
+Strength 0 the render is uniform; with 100 the anchors land exactly on the grid. Changing
+Grid or Strength and pressing Quantize again reuses the pre-quantize anchors instead of
+re-quantizing already-snapped points.
+
+A 1/4 grid can merge close anchors, reducing the slice count; the anchor base is retained so
+a later 1/16 pass can restore the finer points. Editing, adding, removing, detecting or
+re-slicing clears the anchor base.
+
 ## Elastic / warp
 
 Warp is a uniform tempo change for the whole loop: `Target BPM` versus the detected Loop BPM.
@@ -140,9 +161,10 @@ is never overwritten. `Push` uses the warped copy and scales the local slice mar
 Target BPM and Elastic remain editable after a warp; **Warp** re-renders from the original
 source each time, so you can audition tempo/engine choices without reloading.
 
-Manual time-map / transient quantize at arbitrary anchors is not wired yet; this is the
-high-quality uniform warp and it can be combined with slice dragging. The unit's own sample
-editor remains the place for Normalize, reverse, fade, zone mapping, auto sampler and trimming.
+Quantize is the time-map/transient-anchor path; it uses the current slice markers as the
+anchors. A separate warp-anchor layer independent of slice boundaries is not yet exposed.
+The unit's own sample editor remains the place for Normalize, reverse, fade, zone mapping,
+auto sampler and trimming.
 
 ## Bars vs seconds
 
@@ -161,7 +183,9 @@ produced 16 equal local slices in one click, and **Warp** with **Fine · R3** re
 Target BPM to **150** and re-warping produced exactly 6.400 s, and changing Elastic to
 **Drums · R2 crisp 6** then re-warping also worked with the 16 markers preserved. Detect
 slices found 46 transients on `Think 3-162` at Sense 0.50 and produced 16 slices from the 15
-strongest; Sense 0.10 found 18 and Sense 0.90 found 63. The 4-slice
+strongest; Sense 0.10 found 18 and Sense 0.90 found 63. Quantize at 1/16 and 100% put all 15
+anchors on the grid; re-applying at 50% moved them halfway; a 1/4 pass merged close anchors
+and reduced the slice count to 12. The 4-slice
 push test into an empty Group B produced four Sounds with Voice 1 and correct per-slice play
 ranges; Group count stayed at two (no Group C), the original WAV remained, and a second push
 to the same Group also succeeded. The toolbar, QWERTY audition, loop metronome, adaptive grid
@@ -169,7 +193,7 @@ and marker dragging (with Shift snap) were checked in the running app.
 
 ## Not yet
 
-- Manual time-map / transient quantize at arbitrary warp anchors is not wired yet. Uniform
-  tempo warp and slice dragging are in.
+- Arbitrary warp anchors separate from the slice markers are not yet a separate layer.
+  Quantize uses the current slice markers, so those markers are the transform points.
 - The unit's own sample editor remains the place for Normalize, reverse, fade, zone mapping,
   auto sampler, and trimming the source before loading.
