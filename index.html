@@ -2315,7 +2315,7 @@ const SMP = {
   ac: null, raf: 0, playAt: 0, playPos: 0, playEnd: 0, looping: false, loading: false, audioMeta: null,
   bpm: 120, bars: 8, targetBpm: 120, groups: [], targetGroup: null, selMarker: null, pushing: false, drag: null, suppressClick: 0,
   metroTimer: null, metroNext: 0, metroStart: 0, metroOn: false,
-  warping: false, warped: false, sourceLocalPath: null, recipePath: null,
+  warping: false, warped: false, sourceLocalPath: null, sourceFrames: 0, sourceRate: 48000, recipePath: null,
 };
 
 function seCtx() {
@@ -2454,9 +2454,9 @@ function seSync() {
   loopPlay.disabled = SMP.loading || !SMP.buffer;
   apply.disabled = SMP.loading || SMP.pushing || !SMP.buffer || !SMP.localPath || SMP.slices.length < 2 || SMP.slices.length > 16;
   if (target) target.disabled = SMP.pushing || !SMP.groups.length;
-  if (targetBpm) targetBpm.disabled = SMP.warping || SMP.warped;
-  if (engine) engine.disabled = SMP.warping || SMP.warped;
-  if (warp) warp.disabled = SMP.loading || SMP.warping || SMP.warped || !SMP.buffer || !SMP.localPath || Math.abs((Number(SMP.targetBpm) || 0) - SMP.bpm) < 0.005;
+  if (targetBpm) targetBpm.disabled = SMP.warping;
+  if (engine) engine.disabled = SMP.warping;
+  if (warp) warp.disabled = SMP.loading || SMP.warping || !SMP.buffer || !SMP.sourceLocalPath;
 }
 function seMetroStop() {
   if (SMP.metroTimer) { clearInterval(SMP.metroTimer); SMP.metroTimer = null; }
@@ -2691,6 +2691,7 @@ async function seLoad(force) {
       SMP.buffer = buf; SMP.samplePath = path; SMP.localPath = f.path; SMP.sourceLocalPath = f.path; SMP.recipePath = path; SMP.warped = false; SMP.audioMeta = f.wav || null;
       SMP.fileRate = rate || buf.sampleRate;
       SMP.frames = f.frames || Math.round(buf.duration * SMP.fileRate);
+      SMP.sourceFrames = SMP.frames; SMP.sourceRate = SMP.fileRate;
       SMP.cursor = 0; SMP.pos = 0; SMP.slices = []; SMP.selMarker = null;
       SMP.zoom = 1; SMP.scroll = 0;
       if ($('se-zoom')) $('se-zoom').value = '1';
@@ -2850,16 +2851,18 @@ function seOpen() {
   if (!SMP.loading) seLoad(false);
 }
 async function seWarp() {
-  if (SMP.warping || !SMP.buffer || !SMP.sourceLocalPath || SMP.warped) return;
+  if (SMP.warping || !SMP.buffer || !SMP.sourceLocalPath) return;
   if (!(window.maschine && window.maschine.warpSample)) { say('se-warp-msg', 'warp needs the desktop app'); return; }
   const target = Math.max(20, Math.min(400, Number(SMP.targetBpm) || 0));
   if (!target) { say('se-warp-msg', 'set Target BPM first'); return; }
-  if (Math.abs(target - SMP.bpm) < 0.005) { say('se-warp-msg', 'already at that tempo'); return; }
+  const sourceDur = (SMP.sourceFrames && SMP.sourceRate) ? (SMP.sourceFrames / SMP.sourceRate) : SMP.buffer.duration;
+  const sourceBpm = Math.max(20, Math.min(400, (SMP.bars * 4 * 60) / Math.max(0.001, sourceDur)));
+  if (Math.abs(target - sourceBpm) < 0.005) { say('se-warp-msg', 'target matches the source tempo'); return; }
   const engine = ($('se-engine') && $('se-engine').value) || 'fine';
   SMP.warping = true; seSync();
   try {
-    say('se-warp-msg', `warping ${SMP.bpm.toFixed(2)} → ${target.toFixed(2)} BPM (${engine})…`);
-    const r = await window.maschine.warpSample({ path: SMP.sourceLocalPath, sourceBpm: SMP.bpm, targetBpm: target, engine });
+    say('se-warp-msg', `warping ${sourceBpm.toFixed(2)} → ${target.toFixed(2)} BPM (${engine})…`);
+    const r = await window.maschine.warpSample({ path: SMP.sourceLocalPath, sourceBpm, targetBpm: target, engine });
     const b64 = await window.maschine.readAudio(r.path);
     const bin = atob(b64), u8 = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
@@ -2867,10 +2870,10 @@ async function seWarp() {
     const oldFrames = SMP.frames || Math.round(SMP.buffer.duration * SMP.fileRate);
     const rate = (r.wav && r.wav.sampleRate) || SMP.fileRate;
     const newFrames = Number(r.frames) || Math.round(bbuf.duration * rate);
-    const ratio = newFrames / Math.max(1, oldFrames);
-    SMP.slices = SMP.slices.map(sl => ({
-      start_frame: Math.min(newFrames - 1, Math.round(sl.start_frame * ratio)),
-      end_frame: Math.min(newFrames, Math.round(sl.end_frame * ratio)),
+    const fractions = SMP.slices.map(sl => ({ a: sl.start_frame / Math.max(1, oldFrames), b: sl.end_frame / Math.max(1, oldFrames) }));
+    SMP.slices = fractions.map(f => ({
+      start_frame: Math.min(newFrames - 1, Math.round(f.a * newFrames)),
+      end_frame: Math.min(newFrames, Math.round(f.b * newFrames)),
     })).filter(sl => sl.end_frame > sl.start_frame);
     if (SMP.slices.length) { SMP.slices[0].start_frame = 0; SMP.slices[SMP.slices.length - 1].end_frame = newFrames; }
     SMP.buffer = bbuf; SMP.frames = newFrames; SMP.fileRate = rate; SMP.localPath = r.path; SMP.audioMeta = r.wav || null;

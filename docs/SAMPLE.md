@@ -43,7 +43,8 @@ Sampler plays.
    later warp. For `Think 3-162.wav`, Auto bars reads **4 bars at 162.00 BPM**.
 4. Set **Target BPM** and pick an **Elastic** engine, then **Warp** if the loop needs to
    move to the project tempo. The source on the card is untouched; the preview and Push use
-   the warped local copy. Reload the focused sound to start again from the source.
+   the warped local copy. Target BPM and Elastic stay editable; pressing Warp again
+   re-renders from the original source.
 5. Add/remove/nudge local slice points, or press **16 slices** and drag the markers to refine.
 6. Pick the target **Group** (defaults to the source Group; Group B is used in place, no
    automatic Group C).
@@ -63,7 +64,7 @@ Sampler plays.
 | Zoom / View | 1–32× and a scroll offset; the ruler is bar numbers |
 | Target BPM | Project tempo; the Warp target |
 | Elastic | Rubber Band engine: **Fine · R3** (default), **Fast · R2**, or **Drums · R2 crisp 6** |
-| Warp | Renders the loop at Target BPM with Rubber Band. The warped copy is what previews and Push uses. One warp per load; reload to re-warp |
+| Warp | Renders the loop at Target BPM with Rubber Band. Change Target BPM or Elastic and press Warp again; every render starts from the original source and keeps the current slice fractions |
 | 16 slices | Divides the loop into 16 equal local slices in one action |
 | Group | Target Group for Push; defaults to the current Group |
 | Mono/choke | On by default; Push applies `mono: true` so each slice gets Voice 1 / Choke Group 1 |
@@ -117,6 +118,8 @@ It runs through **Rubber Band 4** on the Mac, not the per-transient SoX method t
 grainy. `Fine · R3` is the default; `Fast · R2` is quicker and `Drums · R2 crisp 6` selects
 Rubber Band's drum-oriented R2 preset. The rendered file is local; the source WAV on the card
 is never overwritten. `Push` uses the warped copy and scales the local slice markers with it.
+Target BPM and Elastic remain editable after a warp; **Warp** re-renders from the original
+source each time, so you can audition tempo/engine choices without reloading.
 
 Manual time-map / transient quantize at arbitrary anchors is not wired yet; this is the
 high-quality uniform warp and it can be combined with slice dragging. The unit's own sample
@@ -135,7 +138,9 @@ silently.
 Auto bars read `/run/media/mmcblk0p1/Native Instruments/User Content/Loops/90s Jungle Folder/Think 3-162.wav`
 as **4 bars at 162.00 BPM** (5.926 s), producing four equal bar sections. **16 slices** then
 produced 16 equal local slices in one click, and **Warp** with **Fine · R3** rendered the
-4-bar loop at **120 BPM** in exactly 8.000 s; the marker positions scaled with it. The 4-slice
+4-bar loop at **120 BPM** in exactly 8.000 s; the marker positions scaled with it. Changing
+Target BPM to **150** and re-warping produced exactly 6.400 s, and changing Elastic to
+**Drums · R2 crisp 6** then re-warping also worked with the 16 markers preserved. The 4-slice
 push test into an empty Group B produced four Sounds with Voice 1 and correct per-slice play
 ranges; Group count stayed at two (no Group C), the original WAV remained, and a second push
 to the same Group also succeeded. The toolbar, QWERTY audition, loop metronome, adaptive grid
