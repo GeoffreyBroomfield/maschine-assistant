@@ -10,9 +10,13 @@ the assistant edits slice points, previews them against a bar grid and metronome
 then pushes a copy back into a Group.
 
 - loads the **focused Sampler sound** from the unit's card over SSH
-- reads the loop in **bars** — the `Bars` field plus sample length derive the loop BPM and
-  the bar/beat/16th ruler (`1.1.1` means bar 1, beat 1, 16th 1)
-- draws both channels and the local slice markers
+- reads the loop in **bars** — Auto bars detects the loop length from the onset envelope,
+  then derives the loop BPM and the bar/beat/16th ruler (`1.1.1` means bar 1, beat 1, 16th 1)
+- shows an even, adaptive BPM grid: bar, beat and 16th lines, with 16ths hidden when they
+  would be too dense
+- draws both channels and the local slice markers; slice markers are cyan, the grid is
+  neutral gray and the selected marker is white so the two cannot be confused
+- keeps all editing controls in the toolbar at the top, above the waveform
 - **click the waveform** to audition; **Shift-click** or right-click adds a local marker
 - **QWERTY 4×4** auditions the first 16 slices:
   `1 2 3 4` / `Q W E R` / `A S D F` / `Z X C V`
@@ -28,8 +32,9 @@ Sampler plays.
 
 1. On the unit, load and trim the loop, then focus its Sound.
 2. Open the Sample tab. The loop is read from the focused Sampler.
-3. Set **Bars** to the loop length (default 8). The ruler and click follow the derived
-   **Loop BPM**; the project tempo is kept separately as the target for a later warp.
+3. Let **Auto bars** detect the loop length, or set **Bars** manually. The ruler and click
+   follow the derived **Loop BPM**; the project tempo is kept separately as the target for a
+   later warp. For `Think 3-162.wav`, Auto bars reads **4 bars at 162.00 BPM**.
 4. Add/remove/nudge local slice points while listening with the bar ruler and click.
 5. Pick the target **Group** (defaults to the source Group; Group B is used in place, no
    automatic Group C).
@@ -43,6 +48,7 @@ Sampler plays.
 | Load focused sound | Re-reads `get_sampler`; refreshes the waveform and the loop's existing unit markers |
 | Play from cursor / Stop | Local preview from the last click or marker |
 | Loop + click | Plays the loop with the click on/off per the checkboxes and the Loop BPM |
+| Auto bars | Detects the bar count from the onset envelope and sets Loop BPM from it; reloading a sound also runs this automatically |
 | Bars | Loop length in bars; changing it derives Loop BPM from the sample length |
 | Loop BPM | Source-loop tempo; changing it updates the Bars readout from the sample length |
 | Zoom / View | 1–32× and a scroll offset; the ruler is bar numbers |
@@ -76,6 +82,8 @@ The Sample tab must be active and focus must not be in a text field.
   recipe. It never touches the source file.
 - The app limits a group push to **16 slices** because a Group has 16 Sound slots. Local
   markers beyond that cannot be pushed; clear or merge first.
+- The toolbar at the top is the complete editor; right-click and Shift-click are shortcuts,
+  not requirements. The **Push** button is the only primary action.
 - **Push** uploads a uniquely named copy into the source's folder, loads it into the target
   Group's first Sound, writes the local markers on that copy, then calls
   `apply_slicing(target: "group", mono: ...)`. The target Group's existing Sounds are
@@ -96,12 +104,13 @@ stage; the chop stage does not silently retime the audio.
 
 ## Tested
 
-Loaded the focused `/run/media/mmcblk0p1/Native Instruments/User Content/CHOPS/CHOPS 69 - 1.wav`
-(8 bars at the derived 76.78 BPM), added four local bar-aligned markers, auditioned slices
-through the QWERTY mapping, played the loop with the click, and pushed the result into an
-empty Group B. The four resulting Sounds had Voice 1 and correct per-slice play ranges;
-Group count stayed at two (no Group C). The original WAV remained present. A second push to
-the same Group also succeeded. The test project and its sample copies were removed afterward.
+Auto bars read `/run/media/mmcblk0p1/Native Instruments/User Content/Loops/90s Jungle Folder/Think 3-162.wav`
+as **4 bars at 162.00 BPM** (5.926 s), producing four equal bar sections. The earlier
+`CHOPS 69 - 1.wav` test reads as 8 bars at 76.78 BPM. The 4-slice push test into an empty
+Group B produced four Sounds with Voice 1 and correct per-slice play ranges; Group count
+stayed at two (no Group C), the original WAV remained, and a second push to the same Group
+also succeeded. The toolbar, QWERTY audition, loop metronome and adaptive grid were checked
+in the running app.
 
 ## Not yet
 

@@ -22,6 +22,7 @@
   main { padding:10px 14px 12px; flex:1; min-height:0; display:flex; flex-direction:column; }
   section { display:none; } section.active { display:flex; flex-direction:column; flex:1; min-height:0; }
   .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px; }
+  .se-toolbar { background:#14171b; border:1px solid var(--line); border-radius:6px; padding:7px 9px; margin-bottom:8px; }
   input, select, textarea, button { font:inherit; color:var(--fg); background:#0e1012; border:1px solid var(--line);
                                      border-radius:4px; padding:5px 8px; }
   button { cursor:pointer; background:#20242a; }
@@ -400,32 +401,36 @@
     <label class="muted" data-ico="wave">Sample</label>
     <span class="tag" id="se-name">—</span>
     <button id="se-load" data-ico="refresh">Load focused sound</button>
-    <button id="se-play" data-ico="play">Play from cursor</button>
-    <button id="se-stop">Stop</button>
     <span class="spacer"></span>
     <span class="muted" id="se-pos" title="bar.beat.16th">1.1.1</span>
     <span class="tag" id="se-info">—</span>
   </div>
-  <div class="samplewrap"><canvas id="se-canvas"></canvas></div>
-  <div class="row" style="margin-top:10px">
-    <label class="muted">Zoom</label><input id="se-zoom" type="range" min="1" max="32" step="1" value="1" style="width:120px">
-    <label class="muted">View</label><input id="se-scroll" type="range" min="0" max="1000" value="0" style="width:140px">
-    <label class="muted">Loop BPM</label><input id="se-bpm" type="number" min="20" max="300" step="0.01" value="120" style="width:78px" title="Source-loop tempo; derived from the Bars field and the sample length">
-    <label class="muted">Bars</label><input id="se-bars" type="number" min="0.25" max="64" step="0.25" value="8" style="width:62px" title="Loop length in bars; drives the bar ruler and the metronome">
+  <div class="row se-toolbar">
+    <button id="se-play" data-ico="play">Play from cursor</button>
+    <button id="se-stop">Stop</button>
+    <button id="se-loop-play" data-ico="play">Loop + click</button>
     <label class="muted"><input type="checkbox" id="se-loop" checked> loop</label>
     <label class="muted"><input type="checkbox" id="se-metro" checked> click</label>
-    <button id="se-loop-play" data-ico="play">Loop + click</button>
-  </div>
-  <div class="row">
+    <label class="muted">Loop BPM</label><input id="se-bpm" type="number" min="20" max="400" step="0.01" value="120" style="width:78px" title="Source-loop tempo; derived from the Bars field and the sample length">
+    <label class="muted">Bars</label><input id="se-bars" type="number" min="0.25" max="64" step="0.25" value="8" style="width:62px" title="Loop length in bars; drives the bar ruler and the metronome">
+    <button id="se-auto" data-ico="refresh" title="Detect the loop's bar count and tempo">Auto bars</button>
+    <span class="spacer"></span>
     <label class="muted">Group</label><select id="se-target" style="min-width:100px"></select>
     <label class="muted"><input type="checkbox" id="se-mono" checked> Mono/choke</label>
+  </div>
+  <div class="row se-toolbar">
     <button id="se-add" data-ico="plus">Add slice</button>
     <button id="se-remove">Remove marker</button>
     <button id="se-clear">Clear slices</button>
     <button id="se-apply" class="pri" data-ico="check" disabled>Push to group</button>
     <span class="muted" id="se-msg"></span>
   </div>
-  <div class="hint">Click waveform to audition · Shift-click/right-click adds a <b>local</b> slice marker · QWERTY 4×4 auditions the first 16 slices · Space plays loop + click · M toggles click · L toggles loop · Delete removes selected marker · Tab cycles markers. Markers are local until Push: Push uploads a copy, sets markers on the copy, and replaces the target Group with Mono/choke; the source file is untouched.</div>
+  <div class="row" style="margin-top:0">
+    <label class="muted">Zoom</label><input id="se-zoom" type="range" min="1" max="32" step="1" value="1" style="width:120px">
+    <label class="muted">View</label><input id="se-scroll" type="range" min="0" max="1000" value="0" style="width:140px">
+  </div>
+  <div class="samplewrap"><canvas id="se-canvas"></canvas></div>
+  <div class="hint">The toolbar is the whole editor; no right-click is needed. Click the waveform to audition · Shift-click or right-click also adds a local marker · QWERTY 4×4 auditions the first 16 slices · Space plays the loop + click · M toggles click · L toggles loop · Delete removes the selected marker · Tab cycles markers. Markers are local until Push: Push uploads a copy, sets markers on the copy, and replaces the target Group with Mono/choke; the source file is untouched.</div>
 </section>
 
 <section id="synth">
@@ -2334,6 +2339,55 @@ function seBarsText(t) {
   const n = Math.max(0, Number(t) || 0) / seBarSec();
   return (Math.abs(n - Math.round(n)) < 0.005) ? String(Math.round(n)) : n.toFixed(2);
 }
+function seSetBars(bars) {
+  if (!SMP.buffer) return;
+  SMP.bars = Math.max(0.25, Math.min(64, Number(bars) || 8));
+  SMP.bpm = Math.max(20, Math.min(400, (SMP.bars * 4 * 60) / Math.max(0.001, SMP.buffer.duration)));
+  if ($('se-bars')) $('se-bars').value = String(Math.round(SMP.bars * 4) / 4);
+  if ($('se-bpm')) $('se-bpm').value = SMP.bpm.toFixed(3);
+  seInfo(); seUpdatePos(); seDraw();
+}
+// Loop-length estimate from the onset envelope's autocorrelation. The result is
+// rounded to a whole bar count and the BPM is then derived from that length, so
+// the ruler has an integer number of equal bars.
+function seDetectBars() {
+  if (!SMP.buffer) return null;
+  const buf = SMP.buffer, sr = buf.sampleRate, chans = Math.min(2, buf.numberOfChannels);
+  const data = buf.getChannelData(0);
+  const hop = Math.max(1, Math.round(sr * 0.01)), win = Math.max(2, Math.round(sr * 0.02));
+  if (data.length < win * 4) return null;
+  const n = Math.floor((data.length - win) / hop) + 1;
+  const env = new Float32Array(n);
+  let mean = 0;
+  for (let i = 0; i < n; i++) {
+    const o = i * hop; let sum = 0;
+    for (let j = 0; j < win; j++) { const v = data[o + j]; sum += v * v; }
+    const v = Math.log1p(Math.sqrt(sum / win) * 50);
+    env[i] = v; mean += v;
+  }
+  mean /= n;
+  const od = new Float32Array(n); let odMean = 0;
+  for (let i = 1; i < n; i++) { const v = Math.max(0, env[i] - env[i - 1]); od[i] = v; odMean += v; }
+  odMean /= n;
+  const fps = sr / hop;
+  let best = null;
+  for (let bpm = 60; bpm <= 200; bpm += 0.25) {
+    const lag = Math.round((60 / bpm) * fps);
+    if (lag < 1 || lag >= n - 1) continue;
+    let score = 0;
+    for (let i = 0; i + lag < n; i++) score += (od[i] - odMean) * (od[i + lag] - odMean);
+    if (!best || score > best.score) best = { bpm, score };
+  }
+  if (!best || !isFinite(best.score)) return null;
+  const bars = Math.max(1, Math.min(64, Math.round((buf.duration * best.bpm) / 240)));
+  return { bars, bpm: (bars * 240) / buf.duration, detectedBpm: best.bpm };
+}
+function seAutoBars() {
+  const d = seDetectBars();
+  if (!d) { say('se-msg', 'could not detect bars — set Bars and Loop BPM manually'); return; }
+  seSetBars(d.bars);
+  say('se-msg', `auto: ${d.bars} bar${d.bars === 1 ? '' : 's'} @ ${SMP.bpm.toFixed(2)} BPM`);
+}
 function seRecipeKey(path) { return 'ma-sample-cuts:' + String(path || ''); }
 function seReadCuts(path) {
   try { const raw = localStorage.getItem(seRecipeKey(path)); if (raw == null) return null; const a = JSON.parse(raw); return Array.isArray(a) ? a : null; }
@@ -2418,12 +2472,16 @@ function seDraw() {
     return;
   }
   const view = seView();
-  // BPM grid: bar / beat / 16th lines
+  // BPM grid: bar / beat / 16th lines. 16ths disappear when they would be
+  // closer than ~14 px so the bar/beat timeline stays readable and even.
   const grid = seGridSec(), beat = seBeatSec(), bar = beat * 4;
+  const gridPx = (grid / view.dur) * w, beatPx = (beat / view.dur) * w;
+  const show16 = gridPx >= 14, showBeat = beatPx >= 8;
   for (let n = Math.ceil(view.start / grid); n * grid <= view.end + 1e-9; n++) {
     const t = n * grid, x = ((t - view.start) / view.dur) * w;
     const isBar = n % 16 === 0, isBeat = n % 4 === 0;
-    x2.strokeStyle = isBar ? 'rgba(111,143,201,.55)' : (isBeat ? 'rgba(111,143,201,.28)' : 'rgba(80,86,96,.22)');
+    if (!isBar && !(isBeat && showBeat) && !(show16 && !isBeat)) continue;
+    x2.strokeStyle = isBar ? 'rgba(160,171,188,.34)' : (isBeat ? 'rgba(120,132,148,.20)' : 'rgba(90,101,116,.12)');
     x2.lineWidth = isBar ? 1.4 : 1;
     x2.beginPath(); x2.moveTo(x, top); x2.lineTo(x, h); x2.stroke();
   }
@@ -2431,7 +2489,7 @@ function seDraw() {
   const barSec = seBarSec();
   const barPx = (barSec / view.dur) * w;
   const labelEvery = Math.max(1, Math.ceil(38 / Math.max(1, barPx)));
-  x2.strokeStyle = 'rgba(111,143,201,.75)'; x2.fillStyle = '#8ea8d8'; x2.lineWidth = 1;
+  x2.strokeStyle = 'rgba(160,171,188,.60)'; x2.fillStyle = '#8996aa'; x2.lineWidth = 1;
   for (let b = Math.floor(view.start / barSec); b * barSec <= view.end + 1e-9; b++) {
     const t = b * barSec, x = ((t - view.start) / view.dur) * w;
     if (x < -1 || x > w + 1) continue;
@@ -2465,10 +2523,10 @@ function seDraw() {
     if (t < view.start || t > view.end) return;
     const x = ((t - view.start) / view.dur) * w;
     const selected = (i === SMP.selMarker);
-    x2.strokeStyle = selected ? '#f0f2f5' : '#6f8fc9'; x2.lineWidth = selected ? 2 : 1;
+    x2.strokeStyle = selected ? '#ffffff' : '#53d7ff'; x2.lineWidth = selected ? 2.2 : 1.5;
     x2.beginPath(); x2.moveTo(x, top); x2.lineTo(x, h); x2.stroke();
     if (SMP.slices.length <= 16) {
-      x2.fillStyle = selected ? '#f0f2f5' : '#8aa4d6';
+      x2.fillStyle = selected ? '#ffffff' : '#53d7ff';
       x2.fillText(SE_KEYS[i] || String(i + 1), x + 3, top + 12);
     }
   });
@@ -2616,9 +2674,11 @@ async function seLoad(force) {
       const proj = await call('get_project', {});
       if (proj.tempo) { SMP.targetBpm = Number(proj.tempo); }
     } catch (e) {}
-    const wantBars = Math.max(0.25, Number($('se-bars') && $('se-bars').value) || 8);
+    const detected = seDetectBars();
+    const wantBars = detected ? detected.bars : Math.max(0.25, Number($('se-bars') && $('se-bars').value) || 8);
     SMP.bars = wantBars;
-    SMP.bpm = Math.max(20, Math.min(300, (wantBars * 4 * 60) / Math.max(0.001, SMP.buffer.duration)));
+    SMP.bpm = Math.max(20, Math.min(400, (wantBars * 4 * 60) / Math.max(0.001, SMP.buffer.duration)));
+    if ($('se-bars')) $('se-bars').value = String(Math.round(SMP.bars * 4) / 4);
     if ($('se-bpm')) $('se-bpm').value = SMP.bpm.toFixed(3);
     try {
       const lg = await call('list_groups', {});
@@ -2757,15 +2817,16 @@ function sampleBind() {
   $('se-zoom').oninput = () => { SMP.zoom = +$('se-zoom').value; seDraw(); };
   $('se-scroll').oninput = () => { SMP.scroll = +$('se-scroll').value / 1000; seDraw(); };
   $('se-bpm').oninput = e => {
-    SMP.bpm = Math.max(20, Math.min(300, Number(e.target.value) || 120));
+    SMP.bpm = Math.max(20, Math.min(400, Number(e.target.value) || 120));
     if (SMP.buffer) { SMP.bars = (SMP.buffer.duration * SMP.bpm) / 240; if ($('se-bars')) $('se-bars').value = String(Math.round(SMP.bars * 4) / 4); }
     seInfo(); seUpdatePos(); seDraw();
   };
   $('se-bars').oninput = e => {
     SMP.bars = Math.max(0.25, Math.min(64, Number(e.target.value) || 8));
-    if (SMP.buffer) { SMP.bpm = Math.max(20, Math.min(300, (SMP.bars * 4 * 60) / Math.max(0.001, SMP.buffer.duration))); if ($('se-bpm')) $('se-bpm').value = SMP.bpm.toFixed(3); }
+    if (SMP.buffer) { SMP.bpm = Math.max(20, Math.min(400, (SMP.bars * 4 * 60) / Math.max(0.001, SMP.buffer.duration))); if ($('se-bpm')) $('se-bpm').value = SMP.bpm.toFixed(3); }
     seInfo(); seUpdatePos(); seDraw();
   };
+  $('se-auto').onclick = seAutoBars;
   $('se-target').onchange = e => { SMP.targetGroup = Number(e.target.value); seSync(); };
   $('se-loop').onchange = e => {
     if (SMP.src) { SMP.src.loop = e.target.checked; SMP.looping = e.target.checked; }
