@@ -17,7 +17,8 @@ Maschine+ MCP  http://192.168.99.1:3019/mcp        Maschine+ USB MIDI "MASCHINE 
   favourites storage, WebMIDI permission handler, screenshot mode, window sizing.
 - **`preload.js`** — `contextBridge.exposeInMainWorld('maschine', {...})`. No Node in the page.
 - **`index.html`** — everything else: markup, CSS variables, JS, two canvases (piano roll +
-  velocity), the Kit grid, the Arranger, the Synth knobs and the Tools table.
+  velocity), the Kit grid, the Arranger, the Synth knobs, Chain slots, the local Loops library,
+  Library and System panels, and the Tools table.
 - **`server.py`** — optional stdlib HTTP fallback for a browser: same page, `/api/health`,
   `/api/tools`, `/api/call`, `/chords.json`. No local-disk listing, no SSH upload, no dialogs.
 - **`chords.json`** — precomputed chord voicings from the user's `@Chord Toolkit` (24 keys × 19
@@ -38,12 +39,15 @@ MCP_MANUAL = true after mcp:setUrl (header selector)
 - `ensureInit()` / `callRaw(tool, args)`: one retry after resetting the session; returns
   `structuredContent` when present, else parses `content[0].text`; `isError` becomes a thrown
   Error.
+- **All MCP traffic is serialised by `withMcpLock`.** `callRaw` and `mcp:tools` enqueue on
+  `MCP_QUEUE`; the unit closes the socket on concurrent requests, and boot now fires several
+  tabs' loaders plus the 1 Hz telemetry tick. The queue is in the main process, so renderer
+  calls, health probes and main-side export/profile calls share one sequence.
 - `mcp:health`: if not pinned/manual, probe **USB then Wi-Fi** with 4 s timeout each; the first
   that answers `get_app_info` wins and becomes `MCP_URL`. If the USB cable is unplugged the
   next Recheck lands on Wi-Fi; when it's back, USB wins again. A failed probe restores the old
   URL/session.
 - `--mcp`/env or a manual selector pick pins one endpoint for the session.
-- **Never parallelise** MCP calls — the server closes the socket on concurrent requests.
 
 ## IPC surface
 
@@ -57,7 +61,12 @@ MCP_MANUAL = true after mcp:setUrl (header selector)
 | `kit:save` / `kit:open` / `kit:pickAudio` / `kit:readAudio` | invoke | dialogs + audio as base64 |
 | `kit:saveLibrary` / `kit:listLibrary` / `kit:readLibrary` | invoke | `~/Documents/Maschine Assistant/kits/*.kit` |
 | `fs:list` | invoke | `{path, parent, items:[{name, path, dir, size}]}`; audio extensions filter, hidden skipped |
-| `fav:get` / `fav:set` | invoke | favourites JSON in `app.getPath('userData')/favorites.json`; defaults Home, FL Samples (`~/Documents/Image-Line/Samples`), Downloads, Desktop |
+| `fs:pickDir` | invoke | native folder picker for the Loops library |
+| `fs:stageAudio` | invoke | save a dropped `File`/raw-audio payload as a real file in `Documents/Maschine Assistant/Co-Producer` |
+| `library:scan` | invoke | recursive audio scan of chosen roots (20,000-file cap, WAV header duration, path-name BPM/key/type heuristic); 30 s in-memory cache, `force` bypasses |
+| `midi:export` | invoke | save dialog + MCP `export_midi` to a remote temp dir + SSH download; returns the local `.mid` |
+| `perf:profile` | invoke | remote temp dir + MCP `store_performance_data` + SSH download of the five CSVs into `Documents/Maschine Assistant/Profiles` |
+| `fav:get` / `fav:set` | invoke | favourites JSON in `app.getPath('userData')/favorites.json`; defaults Home, Co-Producer (`Documents/Maschine Assistant/Co-Producer`), FL Samples (`~/Documents/Image-Line/Samples`), Downloads, Desktop, plus any detected Splice downloads folder |
 | `unit:upload` | invoke | atomic SSH upload: `cat > .<name>.part-*` → `mv` → best-effort chown; the old final file is untouched until the rename |
 | `stems:prepare` | invoke | make `~/Documents/Maschine Assistant/Stems/<project> <timestamp>/`, return the path |
 | `unit:ensureDir` / `unit:removeDir` | invoke | SSH `mkdir -p … && chmod 777` / `rm -rf` for the hidden remote stem directory |
@@ -92,6 +101,12 @@ Globals (classic script, hoisted helpers):
 - `Y` — synth parameter page; `TOOLS` — tools list.
 - `TG` — tags plan, busy flag; `tagsScan`/`tagsApply`/`tagsExport` + the Tags tab.
 - `SMP` — Sample editor: the decoded AudioBuffer, slice markers, cursor/playhead, zoom and the local AudioContext.
+- `R.events` / `R.noteSettings` — focused-pattern events from `get_events` (probability/mute and MIDI events) and the note-settings mirror; `drawEvLane` renders the controller lane under the roll.
+- `AR.clips` — selected clip group's song clips, selection and tick helpers; rendered as the mini clip track under the sections.
+- `CH` — Chain tab: level, selected group/sound, current `get_chain` slots, cached internal modules and plug-in lists.
+- `LP` — Loops tab: favourites roots with checkboxes, scanned files, selection, local preview AudioContext.
+- `LIB` — Library tab: products/store/tasks, Custom VST list state, groups/clipboard selection, content paths.
+- `SYS` — System tab: last system settings and performance snapshot.
 
 Rendering is direct DOM (`renderKit`, `arrRender*`, `renderMB`, `renderLocal`, …) plus two
 2D canvases (`drawRoll`, velocity lane). Icons are inline SVG paths in `_ICONS`, injected
@@ -159,6 +174,68 @@ inline SVG. `readPerform` / `store_parameter_snapshot` / `recall_parameter_snaps
 `delete_parameter_snapshot` and `set_perform_settings` back the parameter-snapshot controls.
 `telemetryTick()` polls `get_performance` and `get_master_routing` at 1 Hz for the footer and
 skips while disconnected, hidden or busy. See `docs/SYNTH.md`.
+
+### Song clips (Arranger)
+
+`arrLoadClips()` populates the clip-group select from `AR.groups` and calls `arrReloadClips()`
+(`list_clips`). `arrRenderClips()` draws the mini track under the sections; each `.arrclip` can be
+clicked, dragged to move (snapped to the arrange grid, `set_clip position_ticks snap:true`), or
+resized from its right handle (`set_clip length_ticks`). The editor row sends exact `position`,
+`start` and `length` changes, and Dup/Double/Delete call `edit_clip`; Delete asks first. New calls
+`create_clip` at `(bar - 1) * AR.bar`, which turns the song layer on. Clip contents remain
+unit-only (Clip view), since MCP has no clip-content call.
+
+### Pattern events, note settings and MIDI export (Piano Roll)
+
+`loadRollNotes()` now maps `position_ticks` / `length_ticks` (the earlier `position` / `length`
+fields were wrong), and refuses to read when the selected pattern is not the focused pattern —
+the **Focus pattern** button calls `edit_pattern focus` with a warning that Maschine may add it
+to the focused scene. `loadRollEvents()` calls `get_events` for the selected sound of that focused
+pattern; the Pattern events list uses `set_events` for probability/mute and `delete_events` for
+removal, while the add row builds `add_midi_events` payloads for `cc`, `pitch_bend`,
+`channel_pressure` and `poly_pressure`. `drawEvLane()` plots non-note events on the controller
+lane. `loadNoteSettings()` / `applyNoteSettings()` mirror `get_note_settings` /
+`set_note_settings` and only send changed fields. **Export MIDI** checks the focused-pattern
+invariant, then `main.js` (`midi:export`) writes `export_midi` into a remote temp directory,
+downloads it over SSH and cleans up.
+
+### Chain, Loops, Library and System
+
+- **Chain**: `chainLoad()` populates groups and sounds, `chainRead()` calls `get_chain` at
+  Sound/Group/Master level, `chainSourceChange()` caches `list_internal_modules` and
+  `list_available_plugins`, and `chainAdd()` chooses `create_module` or `add_plugin`. Placement
+  is append, `position`, or replace (`slot_index` for internal modules; remove-then-add for
+  plug-ins). Move is `move_plugin`, remove is `remove_plugin`. Edit focuses the chain's group
+  and sound, sets the Synth level/slot and switches tabs.
+- **Loops**: `loopsLoadRoots()` builds checked scan roots from favourites (Home/Desktop/
+  Downloads off by default), `loopsScan()` calls main's `library:scan`, `loopsFiltered()` applies
+  search/kind/source/key filters and `loopsScore()` ranks BPM proximity, kind, key and source
+  for **Suggest**. Rows are drag sources (`text/plain` path) for Kit; **Add to next Kit pad**
+  uses `kitAssignPath`; **Load into focused sound** uploads the local file over SSH and calls
+  `load_into_sound`.
+- **Library**: sequential read steps (`list_products`, `get_product_tasks`, `list_custom_vsts`,
+  `get_content_paths`, `get_location_issues`) avoid the parallel-MCP socket close; install/
+  uninstall poll tasks while the tab is active. Group rows call `set_group_color`,
+  `copy_groups` / `cut_groups`, `paste_groups`, `delete_group`, `import_group` and `save_sound`.
+  The preview probe calls `get_browser_item_previews`.
+- **System**: `get_system_settings` / `set_system_settings` send only changed fields; airplane
+  mode asks first. `set_performance` sets threads and toggles the recorder; `perf:profile`
+  (main) creates a remote temp dir, calls `store_performance_data`, pulls the CSVs over SSH to
+  `Documents/Maschine Assistant/Profiles/<project> <stamp>/` and removes the remote dir.
+
+### Drops and the Co-Producer / Splice story
+
+`audioPathsFromDrop(dt)` extracts dropped paths from `dataTransfer.files`, `items`, `text/plain`,
+`text/uri-list`, `DownloadURL` and raw `audio/*` data. Real paths go straight to `kitAssignPath`;
+file-promise / synthetic files and raw audio are written through `fs:stageAudio` into
+`Documents/Maschine Assistant/Co-Producer`, which is also a default favourite and a Loops root.
+`kitDropAudio(dt, padIndex)` assigns either the explicit pad or the next free pad; the whole Kit
+tab is a drop target and the pad handler stops propagation. A drop on the Sample tab or **Load
+into focused sound** calls `loadLocalIntoFocusedSound()`, which saves the project if modified,
+uploads to `User Content/Maschine Assistant Drops/`, waits for the library scan, calls
+`load_into_sound` and refreshes the sampler. Splice integration is folder-based: main detects
+the desktop app's usual download directories and adds them as favourites; there is no account
+API, login or plugin host in the assistant.
 
 ## Build & flags
 

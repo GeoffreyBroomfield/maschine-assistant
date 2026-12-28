@@ -83,24 +83,32 @@ async function ensureInit() {
   }, 15000);
 }
 
+let MCP_QUEUE = Promise.resolve();
+function withMcpLock(fn) {
+  const run = MCP_QUEUE.then(fn, fn);
+  MCP_QUEUE = run.then(() => {}, () => {});
+  return run;
+}
 async function callRaw(tool, callArgs) {
-  if (!sid) await ensureInit();
-  const payload = { jsonrpc: '2.0', id: 2, method: 'tools/call',
-                    params: { name: tool, arguments: callArgs || {} } };
-  let d;
-  try {
-    d = await post(payload);
-  } catch (e) {
-    // stale session — re-init once and retry
-    sid = null;
-    await ensureInit();
-    d = await post(payload);
-  }
-  if (d.error) throw new Error(d.error.message || JSON.stringify(d.error));
-  const res = d.result;
-  if (res.isError) throw new Error((res.content && res.content[0] && res.content[0].text || 'tool error').slice(0, 500));
-  if (res.structuredContent !== undefined && res.structuredContent !== null) return res.structuredContent;
-  return res.content ? JSON.parse(res.content[0].text) : null;
+  return withMcpLock(async () => {
+    if (!sid) await ensureInit();
+    const payload = { jsonrpc: '2.0', id: 2, method: 'tools/call',
+                      params: { name: tool, arguments: callArgs || {} } };
+    let d;
+    try {
+      d = await post(payload);
+    } catch (e) {
+      // stale session — re-init once and retry
+      sid = null;
+      await ensureInit();
+      d = await post(payload);
+    }
+    if (d.error) throw new Error(d.error.message || JSON.stringify(d.error));
+    const res = d.result;
+    if (res.isError) throw new Error((res.content && res.content[0] && res.content[0].text || 'tool error').slice(0, 500));
+    if (res.structuredContent !== undefined && res.structuredContent !== null) return res.structuredContent;
+    return res.content ? JSON.parse(res.content[0].text) : null;
+  });
 }
 
 ipcMain.handle('mcp:call', async (_e, tool, callArgs) => {
@@ -132,9 +140,11 @@ ipcMain.handle('mcp:health', async () => {
 });
 ipcMain.handle('mcp:tools', async () => {
   try {
-    await ensureInit();
-    const d = await post({ jsonrpc: '2.0', id: 3, method: 'tools/list', params: {} });
-    return { ok: true, tools: d.result.tools };
+    return await withMcpLock(async () => {
+      await ensureInit();
+      const d = await post({ jsonrpc: '2.0', id: 3, method: 'tools/list', params: {} });
+      return { ok: true, tools: d.result.tools };
+    });
   } catch (e) {
     sid = null;
     return { ok: false, error: String(e.message || e) };
@@ -195,15 +205,49 @@ ipcMain.handle('fs:list', async (_e, dir) => {
   } catch (e) { return { ok: false, error: String(e.message) }; }
 });
 const FAV_FILE = () => path.join(app.getPath('userData'), 'favorites.json');
-const defaultFavs = () => [
-  { name: 'Home', path: os.homedir() },
-  { name: 'FL Samples', path: path.join(os.homedir(), 'Documents', 'Image-Line', 'Samples') },
-  { name: 'Downloads', path: path.join(os.homedir(), 'Downloads') },
-  { name: 'Desktop', path: path.join(os.homedir(), 'Desktop') },
-];
+const COPRODUCER_DIR = () => path.join(app.getPath('documents'), 'Maschine Assistant', 'Co-Producer');
+function ensureCoProducerDir() { const d = COPRODUCER_DIR(); fs.mkdirSync(d, { recursive: true }); return d; }
+function existingSpliceDirs() {
+  const candidates = [
+    path.join(os.homedir(), 'Splice'),
+    path.join(os.homedir(), 'Splice', 'Samples'),
+    path.join(os.homedir(), 'Documents', 'Splice'),
+    path.join(os.homedir(), 'Documents', 'Splice', 'Samples'),
+    path.join(os.homedir(), 'Music', 'Splice'),
+    path.join(os.homedir(), 'Music', 'Splice', 'Samples'),
+    path.join(app.getPath('documents'), 'Splice'),
+    path.join(app.getPath('music'), 'Splice'),
+    path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Splice'),
+    path.join(os.homedir(), 'Library', 'Application Support', 'Splice'),
+  ];
+  const seen = new Set(), out = [];
+  for (const p of candidates) {
+    if (seen.has(p)) continue; seen.add(p);
+    try { if (fs.statSync(p).isDirectory()) out.push(p); } catch (e) {}
+  }
+  return out;
+}
+const defaultFavs = () => {
+  const list = [
+    { name: 'Home', path: os.homedir() },
+    { name: 'Co-Producer', path: ensureCoProducerDir() },
+    { name: 'FL Samples', path: path.join(os.homedir(), 'Documents', 'Image-Line', 'Samples') },
+    { name: 'Downloads', path: path.join(os.homedir(), 'Downloads') },
+    { name: 'Desktop', path: path.join(os.homedir(), 'Desktop') },
+  ];
+  for (const dir of existingSpliceDirs()) list.push({ name: 'Splice', path: dir });
+  return list;
+};
 ipcMain.handle('fav:get', async () => {
-  try { const t = fs.readFileSync(FAV_FILE(), 'utf8'); const v = JSON.parse(t); if (Array.isArray(v)) return v; } catch (e) {}
-  return defaultFavs();
+  let v = null;
+  try { const t = fs.readFileSync(FAV_FILE(), 'utf8'); const p = JSON.parse(t); if (Array.isArray(p)) v = p; } catch (e) {}
+  const defaults = defaultFavs();
+  if (!v) return defaults;
+  // Keep the auto-detected drop and Splice folders visible for existing installs too.
+  for (const d of defaults) {
+    if ((d.name === 'Co-Producer' || d.name === 'Splice') && !v.some(f => f && f.path === d.path)) v.push(d);
+  }
+  return v;
 });
 ipcMain.handle('fav:set', async (_e, list) => {
   const v = Array.isArray(list) ? list : [];
@@ -752,6 +796,265 @@ ipcMain.handle('shell:openPath', async (_e, p) => {
 
 ipcMain.handle('chords', () =>
   JSON.parse(fs.readFileSync(path.join(__dirname, 'chords.json'), 'utf8')));
+
+// ---------------------------------------------------------------------------
+// Local loop library, drag/drop staging, MIDI export and performance profiles
+// ---------------------------------------------------------------------------
+const AUDIO_EXTS = new Set(['.wav', '.aif', '.aiff', '.mp3', '.flac', '.ogg', '.m4a', '.opus']);
+let LIB_SCAN_CACHE = null;
+
+ipcMain.handle('fs:pickDir', async () => {
+  const r = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] });
+  return r.canceled ? null : (r.filePaths[0] || null);
+});
+
+ipcMain.handle('fs:stageAudio', async (_e, { name, data } = {}) => {
+  const dir = ensureCoProducerDir();
+  let base = stemSafe(path.basename(String(name || 'dropped.wav')), 'dropped.wav');
+  if (!AUDIO_EXTS.has(path.extname(base).toLowerCase())) base += '.wav';
+  const ext = path.extname(base), stem = base.slice(0, -ext.length);
+  let dest = path.join(dir, base), n = 2;
+  while (fs.existsSync(dest)) dest = path.join(dir, stem + ' (' + (n++) + ')' + ext);
+  let buf;
+  if (Buffer.isBuffer(data)) buf = data;
+  else if (ArrayBuffer.isView(data)) buf = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+  else if (data instanceof ArrayBuffer) buf = Buffer.from(data);
+  else if (typeof data === 'string') buf = Buffer.from(data, 'base64');
+  else if (data && data.type === 'Buffer' && Array.isArray(data.data)) buf = Buffer.from(data.data);
+  else throw new Error('no audio data in drop');
+  if (!buf.length) throw new Error('empty audio drop');
+  if (buf.length > 300 * 1024 * 1024) throw new Error('dropped audio is over 300 MB');
+  fs.writeFileSync(dest, buf);
+  return { path: dest, name: path.basename(dest), bytes: buf.length };
+});
+
+function readWavMeta(file) {
+  let fd = null;
+  try {
+    fd = fs.openSync(file, 'r');
+    const st = fs.fstatSync(fd);
+    const cap = Math.min(st.size, 8192);
+    const buf = Buffer.alloc(cap);
+    fs.readSync(fd, buf, 0, cap, 0);
+    if (buf.length < 12 || buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') return null;
+    let off = 12, fmt = null, dataSize = 0, foundData = false;
+    while (off + 8 <= buf.length) {
+      const id = buf.toString('ascii', off, off + 4);
+      const size = buf.readUInt32LE(off + 4);
+      const start = off + 8;
+      if (id === 'fmt ' && size >= 16 && start + 16 <= buf.length) {
+        let format = buf.readUInt16LE(start);
+        const channels = buf.readUInt16LE(start + 2);
+        const sampleRate = buf.readUInt32LE(start + 4);
+        const byteRate = buf.readUInt32LE(start + 8);
+        const blockAlign = buf.readUInt16LE(start + 12);
+        const bits = buf.readUInt16LE(start + 14);
+        if (format === 0xFFFE && size >= 40 && start + 26 <= buf.length) format = buf.readUInt16LE(start + 24);
+        fmt = { format, channels, sampleRate, byteRate, blockAlign, bits };
+      } else if (id === 'data') {
+        dataSize = size;
+        foundData = true;
+        if (dataSize === 0 || dataSize === 0xffffffff || dataSize > st.size - start) dataSize = Math.max(0, st.size - start);
+        break;
+      }
+      if (size <= 0) break;
+      off = start + size + (size & 1);
+    }
+    if (!fmt || !foundData) return null;
+    const frames = fmt.blockAlign ? Math.floor(dataSize / fmt.blockAlign) : 0;
+    const duration = fmt.sampleRate ? frames / fmt.sampleRate : null;
+    return { format: fmt.format, channels: fmt.channels, sampleRate: fmt.sampleRate, bits: fmt.bits, frames, duration };
+  } catch (e) {
+    return null;
+  } finally {
+    if (fd != null) try { fs.closeSync(fd); } catch (e) {}
+  }
+}
+
+function analyzeAudioMeta(filePath, root, duration, ctx) {
+  const base = path.basename(filePath);
+  const rel = path.relative(root, filePath);
+  const folder = path.basename(path.dirname(filePath));
+  const hay = (rel + ' ' + base).replace(/[_\/\\]+/g, ' ');
+  const low = hay.toLowerCase();
+  let bpm = null;
+  let m = hay.match(/(?:^|[^0-9])(\d{2,3}(?:\.\d+)?)\s*bpm\b/i);
+  if (!m) m = hay.match(/(?:^|[^0-9])([6-9]\d|1\d\d|200)(?=[^0-9]|$)/);
+  if (m) { const v = parseFloat(m[1]); if (v >= 40 && v <= 250) bpm = v; }
+  let key = null;
+  for (const tok of (base + ' ' + folder).split(/[\s\-_.\[\]\(\)]+/)) {
+    const km = /^([A-Ga-g])([#b]?)(m|min|minor|maj|major)?$/.exec(tok);
+    if (!km) continue;
+    if (tok.length === 1 && tok !== tok.toUpperCase()) continue;
+    key = km[1].toUpperCase() + (km[2] || '') + (km[3] && /^m(in|inor)?$/.test(km[3]) ? 'm' : '');
+    break;
+  }
+  const tagRules = [
+    ['kick', /\b(kick|kicks|bd|bassdrum)\b/], ['snare', /\b(snare|snares|sd)\b/],
+    ['clap', /\b(clap|claps)\b/], ['hat', /\b(hat|hats|hihat|hi-hat|openhat|open hat)\b/],
+    ['perc', /\b(perc|percussion|tom|toms|rim|shaker|cymbal|crash|ride|conga|bongo)\b/],
+    ['bass', /\b(bass|sub|808|909)\b/], ['keys', /\b(keys|key|piano|ep|rhodes|organ|wurli)\b/],
+    ['synth', /\b(synth|arp|pad|lead|pluck|stab|chord|chords)\b/], ['vocal', /\b(vocal|vocals|vox|voice|acapella)\b/],
+    ['guitar', /\b(guitar|gtr)\b/], ['fx', /\b(fx|riser|sweep|impact|zap|texture|foley)\b/],
+    ['drum', /\b(drum|drums|break|breakbeat|groove)\b/], ['loop', /\b(loop|loops|top|toploop)\b/],
+    ['one-shot', /\b(one ?shot|oneshot)\b/],
+  ];
+  const tags = [];
+  for (const [tag, re] of tagRules) if (re.test(low)) tags.push(tag);
+  const explicitLoop = /\b(loop|loops|groove|top|melody|drum ?loop|bass ?loop|vocal ?loop|perc ?loop|riser)\b/.test(low);
+  const oneShotWord = /\b(one ?shot|oneshot)\b/.test(low);
+  const drumWord = /\b(kick|snare|clap|hat|hihat|open ?hat|perc|rim|tom|shaker|cymbal|crash|ride|snap)\b/.test(low);
+  let kind = 'loop';
+  if (oneShotWord) kind = 'one-shot';
+  else if (!explicitLoop && !bpm && (drumWord || (duration != null && duration < 2.5))) kind = 'one-shot';
+  const cp = ctx && ctx.cp ? ctx.cp : ensureCoProducerDir();
+  const spliceDirs = ctx && ctx.spliceDirs ? ctx.spliceDirs : existingSpliceDirs();
+  const source = filePath.startsWith(cp) || /co[ -]?producer/.test(low) ? 'co-producer'
+    : (spliceDirs.some(d => filePath.startsWith(d)) || /splice/.test(low) ? 'splice' : 'other');
+  return { bpm, key, tags, kind, source };
+}
+
+async function scanAudioRoots(roots, { maxFiles = 20000 } = {}) {
+  const limit = Math.max(100, Math.min(100000, Number(maxFiles) || 20000));
+  const files = [], errors = [];
+  let dirs = 0, truncated = false;
+  const metaCtx = { cp: ensureCoProducerDir(), spliceDirs: existingSpliceDirs() };
+  for (const raw of roots || []) {
+    const abs = path.resolve(String(raw || ''));
+    if (!abs) continue;
+    try { if (!(await fs.promises.stat(abs)).isDirectory()) continue; } catch (e) { errors.push(abs + ': not found'); continue; }
+    const stack = [abs];
+    while (stack.length && !truncated) {
+      const dir = stack.pop();
+      if (++dirs > 8000) { truncated = true; break; }
+      let ents = [];
+      try { ents = await fs.promises.readdir(dir, { withFileTypes: true }); }
+      catch (e) { errors.push(dir + ': ' + String(e.message || e).slice(0, 100)); continue; }
+      for (const e of ents) {
+        if (e.name.startsWith('.')) continue;
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) { stack.push(full); continue; }
+        if (!e.isFile()) continue;
+        const ext = path.extname(e.name).toLowerCase();
+        if (!AUDIO_EXTS.has(ext)) continue;
+        if (files.length >= limit) { truncated = true; break; }
+        let st; try { st = await fs.promises.stat(full); } catch (e2) { continue; }
+        const wav = ext === '.wav' ? readWavMeta(full) : null;
+        const duration = wav && wav.duration != null ? wav.duration : null;
+        files.push({ path: full, name: e.name, root: abs, rel: path.relative(abs, full), folder: path.basename(dir),
+          size: st.size, mtime: st.mtimeMs, ext, duration,
+          sampleRate: wav && wav.sampleRate || null, channels: wav && wav.channels || null, bits: wav && wav.bits || null,
+          ...analyzeAudioMeta(full, abs, duration, metaCtx) });
+      }
+    }
+    if (truncated) break;
+  }
+  return { count: files.length, truncated, dirs, errors: errors.slice(0, 20), files };
+}
+
+ipcMain.handle('library:scan', async (_e, { roots, opts } = {}) => {
+  const rs = (Array.isArray(roots) ? roots : []).map(String).filter(Boolean);
+  const maxFiles = Math.max(100, Math.min(100000, Number(opts && opts.maxFiles) || 20000));
+  const force = !!(opts && opts.force);
+  const key = [...rs].sort().join('|') + '|' + maxFiles;
+  if (!force && LIB_SCAN_CACHE && LIB_SCAN_CACHE.key === key && Date.now() - LIB_SCAN_CACHE.at < 30000) return LIB_SCAN_CACHE.data;
+  const data = await scanAudioRoots(rs, { maxFiles });
+  LIB_SCAN_CACHE = { key, at: Date.now(), data };
+  return data;
+});
+
+function sshHosts() {
+  const hosts = [];
+  try {
+    const h = new URL(MCP_URL).hostname;
+    if (h) hosts.push(h);
+    if (h === 'maschine-plus.local') hosts.push('192.168.1.102');
+  } catch (e) {}
+  return [...new Set(hosts)];
+}
+async function sshAny(fn) {
+  let last = null;
+  for (const host of sshHosts()) {
+    try { return await fn(host); } catch (e) { last = e; }
+  }
+  throw last || new Error('no Maschine+ host');
+}
+async function ensureRemoteTemp(prefix) {
+  const dir = `/run/media/mmcblk0p1/.maschine-assistant-${prefix}-${Date.now()}`;
+  await sshAny(h => sshRun(h, `mkdir -p ${shq(dir)} && chmod 777 ${shq(dir)}`, 15000));
+  return dir;
+}
+async function removeRemoteTemp(dir) {
+  try { await sshAny(h => sshRun(h, `rm -rf ${shq(dir)}`, 15000)); } catch (e) {}
+}
+
+ipcMain.handle('midi:export', async (_e, { group_index, sound_index, level, defaultName } = {}) => {
+  const safe = stemSafe(defaultName || 'pattern', 'pattern').replace(/\.mid$/i, '');
+  const outDir = path.join(app.getPath('documents'), 'Maschine Assistant', 'MIDI');
+  fs.mkdirSync(outDir, { recursive: true });
+  const pickRes = await dialog.showSaveDialog({ defaultPath: path.join(outDir, safe + '.mid'),
+    filters: [{ name: 'MIDI', extensions: ['mid'] }] });
+  if (pickRes.canceled || !pickRes.filePath) return null;
+  let local = pickRes.filePath;
+  if (!/\.mid$/i.test(local)) local += '.mid';
+  const part = local + '.part-' + Date.now();
+  let remoteDir = null;
+  try {
+    remoteDir = await ensureRemoteTemp('midi');
+    const remote = path.posix.join(remoteDir, 'export.mid');
+    const args = { path: remote, overwrite: true };
+    if (group_index != null) args.group_index = Number(group_index);
+    if (level === 'sound' && sound_index != null) { args.level = 'sound'; args.sound_index = Number(sound_index); }
+    else args.level = 'group';
+    await callRaw('export_midi', args);
+    await sshAny(h => sshCatToFile(h, remote, part, 120000));
+    fs.renameSync(part, local);
+    return { ok: true, path: local, name: path.basename(local), bytes: fs.statSync(local).size };
+  } catch (e) {
+    try { fs.rmSync(part, { force: true }); } catch (e2) {}
+    throw e;
+  } finally {
+    if (remoteDir) await removeRemoteTemp(remoteDir);
+  }
+});
+
+ipcMain.handle('perf:profile', async (_e, { projectName } = {}) => {
+  const base = path.join(app.getPath('documents'), 'Maschine Assistant', 'Profiles');
+  const safe = stemSafe(projectName || 'Project', 'Project');
+  fs.mkdirSync(base, { recursive: true });
+  let folder = path.join(base, safe + ' ' + localStamp());
+  let n = 2; while (fs.existsSync(folder)) folder = path.join(base, safe + ' ' + localStamp() + ' (' + (n++) + ')');
+  fs.mkdirSync(folder, { recursive: true });
+  let remoteDir = null;
+  try {
+    remoteDir = await ensureRemoteTemp('perf');
+    const res = await callRaw('store_performance_data', { directory: remoteDir, overwrite: true });
+    const names = new Set(['audio_load.csv', 'cpu_util.csv', 'gui_fps.csv', 'gui_paint.csv', 'ram_mb.csv']);
+    if (res) {
+      const list = Array.isArray(res.files) ? res.files : (Array.isArray(res) ? res : []);
+      for (const f of list) {
+        const nm = typeof f === 'string' ? f : (f && (f.name || f.path));
+        if (nm && /\.csv$/i.test(nm)) names.add(path.posix.basename(String(nm)));
+      }
+    }
+    const files = [];
+    for (const nm of [...names].sort()) {
+      const remote = path.posix.join(remoteDir, nm);
+      const out = path.join(folder, nm);
+      try {
+        await sshAny(h => sshCatToFile(h, remote, out, 60000));
+        files.push({ name: nm, path: out, bytes: fs.statSync(out).size });
+      } catch (e) {}
+    }
+    if (!files.length) throw new Error('store_performance_data wrote no CSV files (was the recorder running?)');
+    return { ok: true, folder, files, result: res };
+  } catch (e) {
+    try { fs.rmSync(folder, { recursive: true, force: true }); } catch (e2) {}
+    throw e;
+  } finally {
+    if (remoteDir) await removeRemoteTemp(remoteDir);
+  }
+});
 
 function createWindow() {
   const win = new BrowserWindow({

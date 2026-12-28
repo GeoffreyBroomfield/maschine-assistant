@@ -13,12 +13,16 @@ Electron (macOS; plus a Windows build target), ad-hoc signed, installed as `~/Ap
 
 | Tab | What it does |
 |---|---|
-| **Arranger** | Maschine Timeline: scenes (one pattern per group) on the left, sections on the right. Drag scenes onto the timeline, drag sections to reorder, drag a section edge to resize. **Follow** polls `get_transport` at ~20 Hz and interpolates the playhead between polls. A **Stems** panel on the right bounces each group as one stem or as one per playing Sound, for the whole section arrangement — see [docs/STEMS.md](docs/STEMS.md). |
-| **Kit** | Three columns — sample browser (This Mac / Maschine+), a 4×4 pad grid, pad settings. Drag audio onto pads, audition with WebAudio, save/load `.kit` recipes, and **Send to Maschine**: uploads samples over SSH, rescans, creates the group, loads each pad, applies level/pan/tune/polyphony/envelope, saves the `.mxgrp`. |
-| **Sample** | Focused Sampler waveform from the card, bar ruler and click, local non-destructive slice markers, **16 slices**, **Detect slices**, QWERTY slice audition, Rubber Band **Warp** with elastic presets and **Quantize** to grid, and **Push to group** with Mono (Voice 1 / Choke 1) into the selected Group. See [docs/SAMPLE.md](docs/SAMPLE.md). |
-| **Piano Roll** | FL-style canvas roll for the focused group/pattern: draw, move, resize, marquee, undo/redo, velocity lane, scale lock, chord stamp + draggable palette (linked chord blocks). **Commit → new pattern**. |
+| **Arranger** | Maschine Timeline: scenes (one pattern per group) on the left, sections and the per-group **Song clips** strip on the right. Drag scenes onto the timeline, drag sections to reorder, drag a section edge to resize; create, move, trim, duplicate, double and delete song clips. **Follow** polls `get_transport` at ~20 Hz and interpolates the playhead between polls. A **Stems** panel on the right bounces each group as one stem or as one per playing Sound, for the whole section arrangement — see [docs/STEMS.md](docs/STEMS.md). |
+| **Kit** | Three columns — sample browser (This Mac / Maschine+), a 4×4 pad grid, pad settings. Drag audio onto a pad **or anywhere on the Kit tab**; file-promise/raw-audio drops (Co-Producer and similar) are staged in `Documents/Maschine Assistant/Co-Producer`. Audition with WebAudio, save/load `.kit` recipes, and **Send to Maschine**: uploads samples over SSH, rescans, creates the group, loads each pad, applies level/pan/tune/polyphony/envelope, saves the `.mxgrp`. |
+| **Sample** | Focused Sampler waveform from the card, bar ruler and click, local non-destructive slice markers, **16 slices**, **Detect slices**, QWERTY slice audition, Rubber Band **Warp** with elastic presets and **Quantize** to grid, and **Push to group** with Mono (Voice 1 / Choke 1) into the selected Group. Drop a local audio file on this tab to upload and load it into the focused sound. See [docs/SAMPLE.md](docs/SAMPLE.md). |
+| **Piano Roll** | FL-style canvas roll for the focused group/pattern: draw, move, resize, marquee, undo/redo, velocity lane, scale lock, chord stamp + draggable palette (linked chord blocks). **Commit → new pattern**. The **Pattern events** panel edits probability/mute, CC, pitch bend, channel pressure and poly pressure on the focused pattern; **Note settings** exposes step grid, keyboard mode, root/base key and probability lock; **Export MIDI** writes a local `.mid`. |
 | **Synth** | Reads the focused sound's plug-in parameter pages (`get_parameters`) and writes knobs with `set_parameters`; pattern **modulation** lane plus project **parameter snapshots** and perform/morph settings. Optional follow. |
-| **Project** | Copies the open `.mxprj` and every referenced sample to `Documents/Maschine Assistant/Snapshots`, lists and restores them, and can auto-snapshot before Send/Bounce. See [docs/PROJECT.md](docs/PROJECT.md). |
+| **Chain** | Sound, Group or Master plug-in chain: read slots, move, replace, add internal Maschine modules and installed VST/VST3 plug-ins, remove, and jump straight to a slot's parameters in Synth. |
+| **Loops** | Local loop library over chosen folders (Co-Producer drops, detected Splice folders, favourites, added folders): recursive audio scan with WAV duration, BPM/key/type heuristic, search/filter, heuristic **Suggest** ranking, WebAudio audition, drag to a Kit pad, or upload and load into the focused sound. No cloud account or Splice/Co-Producer API is used. |
+| **Library** | NI products and install/update/uninstall tasks, Custom VSTs (list/rescan/enable), group clipboard/colour/import/delete, `.mxsnd` save, content paths with per-path rescan, library location issues and the browser preview-file probe. |
+| **System** | Audio and system settings (sample rate, buffer, Ableton Link, output mirroring, airplane mode), MIDI inputs/outputs, audio threads and the performance recorder. **Stop & save CSVs** writes the five recorder CSVs into `Documents/Maschine Assistant/Profiles`. |
+| **Project** | Copies the open `.mxprj` and every referenced sample to `Documents/Maschine Assistant/Snapshots`, lists and restores them, and can auto-snapshot before Send/Bounce. **Save now / Save as / Save with samples / New project** cover project files and hybrid `new_project` starts. See [docs/PROJECT.md](docs/PROJECT.md). |
 | **Tags** | Conservative drum-library tagging over SSH: scans `User Content/drums`, proposes only clear folder/filename tags, exports the unmatched review list, and writes to the library DB after backing it up and restarting Maschine. See [docs/TAGS.md](docs/TAGS.md). |
 | **Tools** | Every MCP tool with its input schema and a raw JSON call box. The escape hatch. |
 
@@ -104,6 +108,9 @@ tools/         drum_tags.py — conservative tag planner/applier run on the Masc
   save your project before big runs (arranger builds, kit sends).
 - `Send to Maschine` writes to `User Content/<Kit>/` and `Maschine 2/Groups/<Kit>.mxgrp` on the
   SD card, then creates a group in the open project — check the name before sending.
+- Dropping into Kit or the Sample tab, or **Load into focused sound** in Loops, uploads to
+  `User Content/Maschine Assistant Drops/` (or `User Content/<Kit>/` for Send). The focused
+  sound's sample is replaced; the open project is saved first if it already has a file.
 - Manual changes made on the unit are picked up by Refresh / Recheck; the app holds no hidden
   state beyond its local kits, favourites, snapshots and stems.
 - **Project** snapshots copy the `.mxprj` and its samples to local storage; restoring writes them
@@ -124,12 +131,23 @@ tools/         drum_tags.py — conservative tag planner/applier run on the Masc
 - Project snapshots are backup/restore, not project diff or merge; the `.mxprj` is binary. They
   need a saved project file on the unit, and auto-snapshot refuses to proceed if the snapshot is
   incomplete.
-- Clips (the per-group song layer) can be toggled and listed but not edited from the app; MCP
-  has no convert-to-clip or clip-content call. Do those on the unit.
+- Clips (the per-group song layer) can be created, moved, trimmed, duplicated, doubled and
+  deleted from the app; clip **contents** are still edited on the unit in Clip view. MCP has no
+  convert-to-clip call.
+- `export_midi` and performance CSV profiles need SSH key auth on the unit. The local destination
+  is chosen by a save dialog (MIDI) or written under `Documents/Maschine Assistant/Profiles`
+  (performance CSVs). `audio_load.csv` is empty on non-beta builds, as the recorder reports
+  `records_audio_load: false`.
+- Loop metadata (BPM/key/type) is heuristic, parsed from filenames/paths and WAV headers; it
+  never reads audio content. Scans are recursive with a 20,000-file cap. Splice and Co-Producer
+  are folder-based only — there is no account login, cloud API or plugin host in the assistant.
 - Bounce Stems follows the **section** arrangement (notes and MIDI in patterns), not the song
   clips layer; it refuses while the clips layer is on. Use the unit's File → Export Audio for clips.
 - No USB audio: the gadget exposes network + MIDI only. Samples get in by file (Send / drag) or
   line-in.
 - Real-time follow is visual only: MCP has ~20 ms control tick and is strictly sequential.
-- Windows: `npm run dist:win` produces `dist/win-unpacked`; built on Noctis with shortcuts. It wasn't launched in an interactive desktop during the SSH build, so first desktop launch is unverified. Linux untested.
+- Windows: `npm run dist:win` produces `dist/win-unpacked`; built and launched on Noctis with
+  shortcuts. Linux untested.
+- Hardware screen/dialog MCP tools (`get_hardware_screenshot`, `get_open_dialog`,
+  `press_dialog_button`) are still only reachable through the Tools tab.
 - No in-app settings dialog yet; endpoint via flag/env/selector and favourites in userData.

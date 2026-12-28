@@ -33,4 +33,9 @@ contextBridge.exposeInMainWorld('maschine', {
   scanDrumTags: () => ipcRenderer.invoke('tags:scan'),
   applyDrumTags: (cfg) => ipcRenderer.invoke('tags:apply', cfg),
   saveDrumTagReview: (text, defaultName) => ipcRenderer.invoke('tags:saveReview', { text, defaultName }),
+  pickDir: () => ipcRenderer.invoke('fs:pickDir'),
+  stageAudio: (name, data) => ipcRenderer.invoke('fs:stageAudio', { name, data }),
+  scanLibrary: (roots, opts) => ipcRenderer.invoke('library:scan', { roots, opts }),
+  exportMidi: (cfg) => ipcRenderer.invoke('midi:export', cfg),
+  profilePerf: (cfg) => ipcRenderer.invoke('perf:profile', cfg),
 });

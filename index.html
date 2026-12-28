@@ -15,9 +15,9 @@
   .dot { width:9px; height:9px; border-radius:50%; background:#555; display:inline-block; }
   .dot.on { background:var(--ok); } .dot.off { background:var(--bad); }
   .spacer { flex:1; }
-  nav { display:flex; gap:2px; padding:8px 14px 0; }
+  nav { display:flex; flex-wrap:wrap; gap:2px; padding:8px 14px 0; }
   nav button { background:none; border:1px solid transparent; border-bottom:none; color:var(--dim);
-               padding:6px 14px; cursor:pointer; font:inherit; border-radius:4px 4px 0 0; }
+               padding:6px 11px; cursor:pointer; font:inherit; border-radius:4px 4px 0 0; }
   nav button.active { color:var(--fg); background:var(--panel); border-color:var(--line); }
   main { padding:10px 14px 12px; flex:1; min-height:0; display:flex; flex-direction:column; }
   section { display:none; } section.active { display:flex; flex-direction:column; flex:1; min-height:0; }
@@ -116,6 +116,29 @@
   .palette .list { max-height:none; flex:1; min-height:0; }
   .chord { padding:4px 8px; border-bottom:1px solid #202329; cursor:grab; display:flex; justify-content:space-between; gap:8px; font-size:12px; }
   .chord:hover { background:#1f2228; }
+  #kit, #sample { position:relative; }
+  .drop-overlay { display:none; position:absolute; inset:0; z-index:20; background:rgba(17,18,20,.86);
+    border:1px dashed var(--accent); border-radius:6px; align-items:center; justify-content:center;
+    color:var(--accent); font-size:15px; pointer-events:none; text-align:center; padding:16px; }
+  #kit.dragging .drop-overlay, #sample.dragging .drop-overlay { display:flex; }
+  .roots { max-height:44vh; overflow:auto; border:1px solid var(--line); border-radius:4px; background:var(--panel); padding:4px 8px; }
+  .rootrow { display:flex; align-items:center; gap:6px; padding:3px 0; font-size:12px; }
+  .rootrow .path { color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; }
+  .evrow { display:flex; gap:8px; align-items:center; padding:4px 8px; border-bottom:1px solid #202329; font-size:12px; }
+  .evrow .evmeta { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .evrow input[type=number] { width:74px; }
+  .arrclip-track { position:relative; height:46px; background:#0b0d0f; border:1px solid var(--line); border-radius:4px; overflow-x:auto; overflow-y:hidden; margin-top:4px; }
+  #a-clip-track-inner { position:relative; height:100%; min-width:100%; }
+  .arrclip { position:absolute; top:5px; height:34px; border:1px solid var(--accent); background:#1f2228;
+    border-radius:3px; padding:2px 4px; font-size:10px; overflow:hidden; cursor:grab; user-select:none; white-space:nowrap; }
+  .arrclip.sel { background:#2c3340; }
+  .arrclip .handle { position:absolute; right:0; top:0; bottom:0; width:6px; cursor:ew-resize; }
+  .arrclip .handle:hover { background:var(--accent); }
+  .cliprow { display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:12px; }
+  .librow { display:flex; align-items:center; gap:6px; padding:5px 8px; border-bottom:1px solid #202329; font-size:12px; }
+  .librow .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .librow .meta { color:var(--dim); font-size:11px; white-space:nowrap; }
+  .swatch { width:10px; height:10px; border-radius:2px; border:1px solid var(--line); display:inline-block; }
   .rollwrap { border:1px solid var(--line); border-radius:4px; background:#0c0e10; overflow:hidden;
               position:relative; line-height:0; flex:1; min-height:0; min-width:0; }
   .hbar { height:14px; margin-top:3px; position:relative; background:#0e1012; border:1px solid var(--line); border-radius:3px; cursor:pointer; flex:none; }
@@ -182,6 +205,10 @@
   <button data-tab="kit" class="active" data-ico="grid">Kit</button>
   <button data-tab="sample" data-ico="wave">Sample</button>
   <button data-tab="synth" data-ico="wave">Synth</button>
+  <button data-tab="chain" data-ico="plug">Chain</button>
+  <button data-tab="loops" data-ico="music">Loops</button>
+  <button data-tab="library" data-ico="library">Library</button>
+  <button data-tab="system" data-ico="sliders">System</button>
   <button data-tab="project" data-ico="save">Project</button>
   <button data-tab="tags" data-ico="tag">Tags</button>
   <button data-tab="tools" data-ico="sliders">Tools</button>
@@ -197,6 +224,7 @@
     <label class="muted" data-ico="music">Sound</label><select id="r-sound"></select>
     <button id="r-reload" data-ico="refresh">Reload</button>
     <button id="r-demo" data-ico="sparkle">Demo</button>
+    <button id="r-focus-pattern" data-ico="target">Focus pattern</button>
     <span class="spacer"></span>
     <button id="r-undo" disabled data-ico="undo">Undo</button>
     <button id="r-redo" disabled data-ico="redo">Redo</button>
@@ -227,6 +255,17 @@
     <select id="r-cvoic"></select>
     <label class="muted"><input type="checkbox" id="r-stamp"> stamp</label>
   </div>
+  <div class="row">
+    <label class="muted">Note settings</label>
+    <label class="muted">Step grid</label><select id="r-stepgrid"></select>
+    <label class="muted"><input type="checkbox" id="r-stepgrid-en"> snap</label>
+    <label class="muted"><input type="checkbox" id="r-kbmode"> keyboard mode</label>
+    <label class="muted">Root</label><select id="r-rootnote"></select>
+    <label class="muted">Base key</label><select id="r-basekey"></select>
+    <label class="muted"><input type="checkbox" id="r-problock"> probability lock</label>
+    <button id="r-settings-apply" data-ico="check">Apply note settings</button>
+    <span class="muted" id="r-settings-msg"></span>
+  </div>
   <div class="hint">click-drag = draw · drag note = move · drag right edge = resize · right-click = delete ·
     ctrl-drag = marquee · Del = remove · Ctrl+Z / Ctrl+Shift+Z = undo/redo · Alt = ignore snap</div>
   <div class="rollflex">
@@ -243,10 +282,34 @@
       <canvas id="r-vel"></canvas>
     </div>
   </div>
+  <details id="r-ev-panel" open style="margin-top:8px">
+    <summary class="muted">Pattern events — probability, mute, CC, pitch bend, pressure</summary>
+    <div class="row" style="margin-top:6px">
+      <button id="r-ev-read" data-ico="refresh">Read events</button>
+      <span class="muted" id="r-ev-msg"></span>
+      <span class="spacer"></span>
+      <label class="muted">Type</label>
+      <select id="r-ev-type"><option value="cc">CC</option><option value="pitch_bend">Pitch bend</option><option value="channel_pressure">Channel pressure</option><option value="poly_pressure">Poly pressure</option></select>
+      <label class="muted">Pos ticks</label><input id="r-ev-pos" type="number" min="0" step="120" value="0" style="width:88px">
+      <label class="muted" id="r-ev-controller-label">CC</label><input id="r-ev-controller" type="number" min="0" max="127" value="1" style="width:62px">
+      <label class="muted" id="r-ev-pitch-label">Pitch</label><input id="r-ev-pitch" type="number" min="0" max="127" value="60" style="width:62px">
+      <label class="muted">Value</label><input id="r-ev-val" type="number" min="0" max="16383" value="64" style="width:78px">
+      <button id="r-ev-add" class="pri" data-ico="plus">Add event</button>
+    </div>
+    <div class="rollflex" style="min-height:140px; max-height:30vh; margin-top:6px">
+      <div class="list" id="r-ev-list" style="flex:1; max-height:none"></div>
+      <div class="rollcol" style="max-width:48%">
+        <div class="muted" style="margin-bottom:4px">Controller lane — selected sound</div>
+        <div class="rollwrap" style="min-height:120px"><canvas id="r-ev-canvas"></canvas></div>
+      </div>
+    </div>
+  </details>
   <div class="row" style="margin-top:8px">
     <label class="muted" data-ico="plug">MIDI out</label>
     <select id="midi-out"><option value="">off (beep)</option></select>
     <button id="midi-reload" data-ico="refresh">Rescan MIDI</button>
+    <button id="r-export-midi" data-ico="download">Export MIDI</button>
+    <select id="r-midi-level" title="Export the group's focused pattern, or only the selected sound's notes"><option value="group">Group</option><option value="sound">Selected sound</option></select>
     <span class="muted" id="midi-msg"></span>
   </div>
 </section>
@@ -293,6 +356,16 @@
       </div>
       <div class="arrtrack" id="a-track"><div id="a-track-inner"></div></div>
       <div class="arrrow" id="a-sec-editor" style="margin-top:8px"></div>
+      <div class="panehead" style="margin-top:10px">
+        <span class="muted" data-ico="layers">Song clips</span>
+        <span class="spacer"></span>
+        <label class="muted">Group</label><select id="a-clip-group" style="min-width:130px"></select>
+        <label class="muted">New at bar</label><input id="a-clip-bar" type="number" min="1" step="1" value="1" style="width:64px">
+        <button id="a-clip-new" data-ico="plus">Clip</button>
+      </div>
+      <div class="arrclip-track" id="a-clip-track"><div id="a-clip-track-inner"></div></div>
+      <div class="cliprow" id="a-clip-editor" style="margin-top:6px"></div>
+      <div class="hint" id="a-clip-hint">Song clips are the per-group timeline layer. New turns the song layer on. Drag a clip to move it; drag its right edge to resize; exact ticks are below. Clip contents are edited on the unit in Clip view.</div>
       <div class="hint" id="a-tips">Drag a scene onto the timeline to place it, drag sections to reorder, drag a section's right edge to resize. 1-bar fill: Dup → Unique → 1 bar. Follow watches it play.</div>
     </div>
     <div class="arrbounce" id="a-bounce-panel">
@@ -391,9 +464,10 @@
         <div class="krow"><span class="kl">Release</span><input id="k-rel" type="number" min="1" step="1" value="80"><span class="kv">ms</span></div>
         <div class="krow"><span class="kl">Mute</span><label class="kcheck"><input type="checkbox" id="k-mute"> silent</label><span class="kv"></span></div>
       </div>
-      <div class="hint" id="k-hint">Drag audio files onto pads, or Add audio. Send to Maschine uploads the samples over SSH to the SD card, builds the group and saves it (choke groups are not exposed by MCP).</div>
+      <div class="hint" id="k-hint">Drag audio onto a pad — or anywhere on this tab for the next free pad — or Add audio. Co-Producer/Splice file promises and raw audio drops are staged in Documents/Maschine Assistant/Co-Producer. Send to Maschine uploads the samples over SSH to the SD card, builds the group and saves it (choke groups are not exposed by MCP).</div>
     </div>
   </div>
+  <div class="drop-overlay">drop audio here — assign to the next free pad, or drop directly on a pad</div>
 </section>
 
 <section id="sample">
@@ -453,7 +527,8 @@
     <label class="muted" for="se-scroll">View</label><input id="se-scroll" type="range" min="0" max="1000" value="0" style="width:140px">
   </div>
   <div class="samplewrap"><canvas id="se-canvas"></canvas></div>
-  <div class="hint">The toolbar is the whole editor; no right-click is needed. Click the waveform to audition · drag a cyan marker to move it (hold Shift to snap to 16ths) · 16 slices makes 16 equal local slices · Detect slices finds transients (Sense controls how many) · Quantize warps detected/marked transients onto the chosen grid · Shift-click or right-click also adds a local marker · QWERTY 4×4 auditions the first 16 slices · Space plays the loop + click · M toggles click · L toggles loop · Delete removes the selected marker · Tab cycles markers. Markers are local until Push: Push uploads a copy, sets markers on the copy, and replaces the target Group with Mono/choke; the source file is untouched.</div>
+  <div class="hint">The toolbar is the whole editor; no right-click is needed. Click the waveform to audition · drag a cyan marker to move it (hold Shift to snap to 16ths) · 16 slices makes 16 equal local slices · Detect slices finds transients (Sense controls how many) · Quantize warps detected/marked transients onto the chosen grid · Shift-click or right-click also adds a local marker · QWERTY 4×4 auditions the first 16 slices · Space plays the loop + click · M toggles click · L toggles loop · Delete removes the selected marker · Tab cycles markers. Markers are local until Push: Push uploads a copy, sets markers on the copy, and replaces the target Group with Mono/choke; the source file is untouched. Drop a local audio file anywhere on this tab to upload it and load it into the focused sound.</div>
+  <div class="drop-overlay">drop a loop to upload and load into the focused sound</div>
 </section>
 
 <section id="synth">
@@ -524,6 +599,168 @@
   <div class="out" id="y-perf-out" style="max-height:110px">No performance settings read.</div>
 </section>
 
+<section id="chain">
+  <div class="row">
+    <label class="muted" data-ico="plug">Level</label>
+    <select id="ch-level"><option value="sound">Sound</option><option value="group">Group</option><option value="master">Master</option></select>
+    <label class="muted">Group</label><select id="ch-group"></select>
+    <label class="muted">Sound</label><select id="ch-sound"></select>
+    <button id="ch-read" class="pri" data-ico="refresh">Read chain</button>
+    <span class="muted" id="ch-msg"></span>
+  </div>
+  <div class="split" style="grid-template-columns:minmax(0,1.15fr) minmax(320px,.85fr)">
+    <div>
+      <div class="panehead">
+        <span class="muted">Chain slots</span><span class="spacer"></span><span class="muted" id="ch-target"></span>
+      </div>
+      <div class="list" id="ch-slots" style="max-height:48vh"></div>
+      <div class="hint">Slots are in processing order. ↑/↓ moves a slot, Edit opens its parameter page in Synth, ✕ removes it. Instruments only go in a Sound; an instrument added to a non-empty Sound replaces slot 0, as in Maschine.</div>
+    </div>
+    <div>
+      <div class="panehead"><span class="muted">Add / replace module</span></div>
+      <div class="krow"><span class="kl">Source</span><select id="ch-source"><option value="internal">Internal module</option><option value="instrument">Plug-in instrument</option><option value="effect">Plug-in effect</option></select></div>
+      <div class="krow"><span class="kl">Module</span><select id="ch-item" style="flex:1;min-width:0"></select></div>
+      <div class="krow"><span class="kl">Placement</span><select id="ch-place"><option value="end">Append</option><option value="pos">At slot…</option><option value="replace">Replace slot…</option></select><select id="ch-slotno" style="width:80px"></select></div>
+      <div class="row"><button id="ch-add" class="pri" data-ico="plus">Add</button><span class="muted" id="ch-add-msg"></span></div>
+      <div class="out" id="ch-detail" style="max-height:28vh">Read a chain to begin.</div>
+      <div class="hint">Installed plug-ins are read from the unit; Custom VSTs on the SD card appear after a rescan in Library. Add errors from the plug-in loader are shown above.</div>
+    </div>
+  </div>
+</section>
+
+<section id="loops">
+  <div class="row">
+    <label class="muted" data-ico="library">Local loop library</label>
+    <button id="lp-rescan" class="pri" data-ico="refresh">Scan folders</button>
+    <button id="lp-add-folder" data-ico="plus">Add folder…</button>
+    <span class="muted" id="lp-msg"></span>
+    <span class="spacer"></span>
+    <span class="tag" id="lp-count">—</span>
+  </div>
+  <div class="row" style="align-items:flex-start; gap:16px; flex:1; min-height:0">
+    <div style="width:clamp(230px,22vw,320px); flex:none">
+      <div class="muted" style="margin-bottom:4px">Folders to scan</div>
+      <div id="lp-roots" class="roots"></div>
+      <div class="hint">Co-Producer drops are staged in Documents/Maschine Assistant/Co-Producer. Splice folders are detected where the desktop app normally stores downloads; no Splice account or API is used.</div>
+    </div>
+    <div style="flex:1; min-width:0; display:flex; flex-direction:column; min-height:0">
+      <div class="row">
+        <input id="lp-search" class="grow" placeholder="search name, folder or tag…">
+        <select id="lp-kind"><option value="all">All</option><option value="loop">Loops</option><option value="one-shot">One-shots</option></select>
+        <label class="muted">BPM</label><input id="lp-bpm" type="number" min="20" max="400" step="0.1" value="130" style="width:76px">
+        <label class="muted">Key</label><input id="lp-key" placeholder="any" style="width:62px">
+        <select id="lp-source"><option value="all">All sources</option><option value="co-producer">Co-Producer</option><option value="splice">Splice</option><option value="other">Other</option></select>
+        <button id="lp-suggest" class="pri" data-ico="sparkle">Suggest</button>
+      </div>
+      <div class="row" style="margin-bottom:4px">
+        <span class="tag" id="lp-suggest-note">Suggest ranks by BPM/key/type from the filename and path — heuristic, local only</span>
+      </div>
+      <div class="list" id="lp-list" style="max-height:48vh"></div>
+      <div class="row" style="margin-top:8px">
+        <button id="lp-audition" data-ico="play" disabled>Audition</button>
+        <button id="lp-stop">Stop</button>
+        <button id="lp-tokit" data-ico="grid" disabled>Add to next Kit pad</button>
+        <button id="lp-tounit" class="pri" data-ico="upload" disabled>Load into focused sound</button>
+        <span class="muted" id="lp-sel-msg"></span>
+      </div>
+      <div class="hint">Drag a result onto a Kit pad (or the Kit tab) to assign it; double-click to audition. “Load into focused sound” uploads the file to the unit and replaces the focused sound’s sample. The list shows the first 400 matches; filter to narrow.</div>
+    </div>
+  </div>
+</section>
+
+<section id="library">
+  <div class="row">
+    <button id="lib-refresh" class="pri" data-ico="refresh">Refresh all</button>
+    <span class="muted" id="lib-msg"></span>
+    <span class="spacer"></span>
+    <span class="pill" id="lib-loc">locations —</span>
+  </div>
+  <div class="split" style="grid-template-columns:1fr 1fr">
+    <div>
+      <div class="panehead">
+        <span class="muted">NI products</span><span class="spacer"></span>
+        <button id="lib-prod-installed" data-ico="refresh">Installed</button>
+        <button id="lib-prod-store" data-ico="cloud">Check store</button>
+        <button id="lib-prod-tasks" data-ico="list">Tasks</button>
+      </div>
+      <div class="hint" id="lib-prod-state">—</div>
+      <div class="list" id="lib-products" style="max-height:30vh"></div>
+      <div class="out" id="lib-tasks" style="max-height:10vh">No product tasks.</div>
+
+      <div class="panehead" style="margin-top:12px">
+        <span class="muted">Custom VSTs (SD card)</span><span class="spacer"></span>
+        <button id="lib-vst-toggle">Enable</button>
+        <button id="lib-vst-scan" data-ico="refresh">Rescan</button>
+      </div>
+      <div class="list" id="lib-vsts" style="max-height:20vh"></div>
+      <div class="hint" id="lib-vst-msg"></div>
+    </div>
+    <div>
+      <div class="panehead">
+        <span class="muted">Groups — clipboard, colour, import</span><span class="spacer"></span><span class="muted" id="lib-groups-msg"></span>
+      </div>
+      <div class="list" id="lib-groups" style="max-height:24vh"></div>
+      <div class="row" style="margin-top:8px">
+        <label class="muted"><input type="checkbox" id="lib-paste-patterns" checked> paste patterns</label>
+        <button id="lib-paste" data-ico="copy">Paste onto selected</button>
+        <button id="lib-group-delete" data-ico="minus">Delete selected</button>
+      </div>
+      <div class="krow"><span class="kl">Import .mxgrp</span><input id="lib-import-path" style="flex:1;min-width:0" placeholder="/run/media/mmcblk0p1/…/Group.mxgrp"><label class="muted"><input type="checkbox" id="lib-import-append"> append</label><button id="lib-import-go" data-ico="download">Import</button></div>
+      <div class="krow"><span class="kl">Save sound .mxsnd</span><input id="lib-save-sound-path" style="flex:1;min-width:0" placeholder="/run/media/mmcblk0p1/…/Sound.mxsnd"><label class="muted">sound</label><input id="lib-save-sound-idx" type="number" min="0" max="15" value="0" style="width:52px"><button id="lib-save-sound-go" data-ico="save">Save</button></div>
+
+      <div class="panehead" style="margin-top:12px">
+        <span class="muted">Content paths</span><span class="spacer"></span>
+        <button id="lib-rescan-content" data-ico="refresh">Rescan all</button>
+      </div>
+      <div class="list" id="lib-paths" style="max-height:19vh"></div>
+
+      <div class="panehead" style="margin-top:12px"><span class="muted">Browser preview probe</span></div>
+      <div class="row" style="margin-bottom:4px">
+        <label class="muted">Result index</label><input id="lib-prev-idx" type="number" min="0" value="0" style="width:88px">
+        <button id="lib-prev-go" data-ico="search">Preview files</button>
+      </div>
+      <div class="out" id="lib-prev-out" style="max-height:14vh">—</div>
+    </div>
+  </div>
+</section>
+
+<section id="system">
+  <div class="row">
+    <button id="sys-read" class="pri" data-ico="refresh">Read system</button>
+    <span class="muted" id="sys-msg"></span>
+    <span class="spacer"></span>
+    <span class="pill" id="sys-engine">—</span>
+  </div>
+  <div class="split" style="grid-template-columns:1fr 1fr">
+    <div>
+      <div class="panehead"><span class="muted">Audio & system settings</span></div>
+      <div class="out" id="sys-info" style="max-height:18vh">—</div>
+      <div class="krow"><span class="kl">Sample rate</span><select id="sys-rate"></select></div>
+      <div class="krow"><span class="kl">Buffer size</span><input id="sys-buffer" type="number" min="16" step="1" style="width:120px"><span class="muted" id="sys-buffer-note"></span></div>
+      <div class="krow"><span class="kl">Ableton Link</span><label class="kcheck"><input type="checkbox" id="sys-link"> enabled</label></div>
+      <div class="krow"><span class="kl">Output mirror</span><label class="kcheck"><input type="checkbox" id="sys-mirror"> mirror to controller</label></div>
+      <div class="krow"><span class="kl">Airplane mode</span><label class="kcheck"><input type="checkbox" id="sys-airplane"> <span class="muted">turns off Wi-Fi</span></label></div>
+      <div class="row"><button id="sys-apply" class="pri" data-ico="check">Apply audio settings</button></div>
+      <div class="hint">Airplane mode disconnects Wi-Fi — keep USB plugged in. Sample rate and buffer are standalone-only settings.</div>
+      <div class="panehead" style="margin-top:12px"><span class="muted">MIDI inputs / outputs</span></div>
+      <div class="list" id="sys-midi" style="max-height:16vh"></div>
+    </div>
+    <div>
+      <div class="panehead"><span class="muted">Performance</span><span class="spacer"></span><span class="muted" id="sys-perf-updated"></span></div>
+      <div class="out" id="sys-perf" style="max-height:16vh">—</div>
+      <div class="krow"><span class="kl">Threads</span><input id="sys-threads" type="number" min="1" max="64" style="width:100px"><button id="sys-threads-go" data-ico="check">Set threads</button></div>
+      <div class="row">
+        <button id="sys-rec-start" data-ico="play">Start recorder</button>
+        <button id="sys-rec-stop" data-ico="stop">Stop</button>
+        <button id="sys-csv" class="pri" data-ico="download">Stop & save CSVs</button>
+        <span class="muted" id="sys-rec-msg"></span>
+      </div>
+      <div class="hint">The recorder samples CPU, RAM, GUI FPS/paint and audio load (beta builds). Stop & save writes audio_load.csv, cpu_util.csv, gui_fps.csv, gui_paint.csv and ram_mb.csv into Documents/Maschine Assistant/Profiles.</div>
+      <div class="out" id="sys-prof-out" style="max-height:20vh">No profile saved.</div>
+    </div>
+  </div>
+</section>
+
 <section id="project">
   <div class="row">
     <label class="muted" data-ico="save">Project</label>
@@ -541,6 +778,15 @@
     Documents/Maschine Assistant/Snapshots. The project must have a file on the unit first; Snapshot
     now saves unsaved changes to that current file before copying. Restore writes the samples back
     first, then the project, then reloads it.</div>
+  <div class="row" style="margin-top:6px">
+    <button id="p-save" class="pri" data-ico="save">Save now</button>
+    <button id="p-new" data-ico="plus">New project…</button>
+    <label class="muted">Save as</label><input id="p-save-path" class="grow" placeholder="/run/media/mmcblk0p1/…/Name.mxprj" style="min-width:260px">
+    <button id="p-save-as" data-ico="save">Save as</button>
+    <button id="p-save-samples" data-ico="save">Save with samples</button>
+    <span class="pill" id="p-loc"></span>
+  </div>
+  <div class="hint" id="p-file-msg"></div>
   <div class="split">
     <div class="list" id="p-snaplist" style="max-height:64vh"></div>
     <div>
@@ -688,13 +934,17 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button').forEach(x => x.classList.remove('active'));
   document.querySelectorAll('section').forEach(x => x.classList.remove('active'));
   b.classList.add('active'); $(b.dataset.tab).classList.add('active');
-  if (b.dataset.tab === 'roll') requestAnimationFrame(resizeCanvases);
+  if (b.dataset.tab === 'roll') requestAnimationFrame(() => { resizeCanvases(); drawEvLane(); });
   if (b.dataset.tab === 'synth') { readSynth(); readPerform(); }
   if (b.dataset.tab === 'project') projLoad();
   if (b.dataset.tab === 'kit') requestAnimationFrame(layoutKitStage);
   if (b.dataset.tab === 'arranger') arrLoad();
   if (b.dataset.tab === 'tags') tgOpen();
   if (b.dataset.tab === 'sample') seOpen();
+  if (b.dataset.tab === 'chain') chainLoad();
+  if (b.dataset.tab === 'loops') loopsOpen();
+  if (b.dataset.tab === 'library') libOpen();
+  if (b.dataset.tab === 'system') sysLoad();
 });
 
 /* ---------- samples: local disk | Maschine+ ---------- */
@@ -910,6 +1160,7 @@ const R = {
   snap: 240, demo: false, autoZoom: true, autoRow: true,
   undo: [], redo: [],
   drag: null, velDrag: null, mouse: null,
+  focusedPattern: null, events: [], probLock: false, noteSettings: null, evBusy: false,
 };
 const cv = $('r-canvas'), vcv = $('r-vel');
 
@@ -974,6 +1225,7 @@ function resizeCanvases() {
   sizeCanvas(vcv, Math.min(150, Math.max(60, Math.round(h * 0.18))), cv.clientWidth);
   fitRollView();
   drawRoll();
+  drawEvLane();
 }
 window.addEventListener('resize', () => { resizeCanvases(); layoutKitStage(); });
 if (window.ResizeObserver) {
@@ -1548,9 +1800,14 @@ async function loadRollPatterns() {
   const gi = +$('r-group').value;
   const r = await call('list_patterns', {group_index: gi});
   patterns = r.patterns || [];
+  R.focusedPattern = r.focused_pattern_index != null ? r.focused_pattern_index : null;
   $('r-pattern').innerHTML = patterns.length
     ? patterns.map(p => `<option value="${p.index}">${p.index} · ${esc(p.name)}</option>`).join('')
     : '<option value="">— none —</option>';
+  const focus = patterns.find(p => p.index === R.focusedPattern);
+  const pick = focus || patterns[0] || null;
+  R.pi = pick ? pick.index : null;
+  if (pick) $('r-pattern').value = String(pick.index);
   R.ticksPerBeat = r.ticks_per_beat || 960;
   await loadRollSounds();
 }
@@ -1558,35 +1815,313 @@ async function loadRollSounds() {
   const gi = +$('r-group').value;
   const r = await call('list_sounds', {group_index: gi});
   sounds = (r.sounds || []).slice(0, 16);
+  const f = sounds.find(s => s.focused);
+  if (f) R.si = f.index;
+  else if (!sounds.some(s => s.index === R.si)) R.si = sounds.length ? sounds[0].index : 0;
   soundsForGroup();
+  if ($('r-sound')) $('r-sound').value = String(R.si);
   await loadRollNotes();
 }
 async function loadRollNotes() {
   R.notes = []; R.sel.clear(); R.undo = []; R.redo = []; R.nextId = 1;
   const gi = +$('r-group').value, pi = $('r-pattern').value;
-  if (pi !== '' && patterns.length) {
+  let focusedOk = false;
+  if (pi !== '' && patterns.length && !R.demo) {
+    try {
+      const pr = await call('list_patterns', {group_index: gi});
+      R.focusedPattern = pr.focused_pattern_index != null ? pr.focused_pattern_index : null;
+      focusedOk = R.focusedPattern != null && String(R.focusedPattern) === pi;
+    } catch (e) { say('r-info', 'patterns: ' + String(e.message).slice(0, 80)); }
     const pat = patterns.find(p => String(p.index) === pi);
     R.length = pat ? pat.length_ticks : 15360;
-    // get_notes works on the focused group; make the selected group focused first.
-    try {
-      const gs = (await call('list_groups', {})).groups || [];
-      const cur = gs.find(g => g.focused);
-      if (!cur || cur.index !== gi) await call('focus_group', { group_index: gi });
-    } catch (e) {}
-    for (const s of sounds) {
+    if (focusedOk) {
+      // get_notes works on the focused pattern; make the selected group focused first.
       try {
-        const n = await call('get_notes', {sound_id: s.sound_id});
-        (n.notes || []).forEach(nt => R.notes.push({id: R.nextId++, sound: s.index,
-          position: nt.position, length: nt.length ?? 240, pitch: nt.pitch, velocity: nt.velocity ?? 100}));
+        const gs = (await call('list_groups', {})).groups || [];
+        const cur = gs.find(g => g.focused);
+        if (!cur || cur.index !== gi) await call('focus_group', {group_index: gi});
       } catch (e) {}
+      for (const s of sounds) {
+        try {
+          const n = await call('get_notes', {sound_id: s.sound_id});
+          (n.notes || []).forEach(nt => R.notes.push({id: R.nextId++, sound: s.index,
+            position: nt.position_ticks ?? nt.position ?? 0,
+            length: nt.length_ticks ?? nt.length ?? 240,
+            pitch: nt.pitch, velocity: nt.velocity ?? 100}));
+        } catch (e) {}
+      }
+    } else {
+      say('r-info', 'selected pattern is not focused — click Focus pattern');
     }
   } else { R.length = 15360; }
+  if (R.demo) focusedOk = true;
   R.view.scrollX = 0; fitRollView(); syncUndo(); drawRoll();
+  if (!R.demo) {
+    if (focusedOk) await loadRollEvents(); else { R.events = []; renderRollEvents(); drawEvLane(); say('r-ev-msg', 'no focused pattern — click Focus pattern'); }
+    try { await loadNoteSettings(); } catch (e) {}
+  }
 }
 $('r-group').onchange = loadRollPatterns;
 $('r-pattern').onchange = loadRollNotes;
-$('r-sound').onchange = e => { R.si = +e.target.value; drawRoll(); };
+$('r-sound').onchange = e => {
+  R.si = +e.target.value; drawRoll();
+  if (!R.demo) { loadRollEvents(); loadNoteSettings().catch(() => {}); }
+};
 $('r-reload').onclick = async () => { try { await loadRollGroups(); } catch (e) { say('r-msg', 'error: ' + e.message); } };
+
+/* ---- focused pattern events, note settings, MIDI export ---- */
+function rollEventArgs(extra) {
+  const s = sounds.find(x => x.index === R.si) || {};
+  const a = s.sound_id ? {sound_id: s.sound_id} : {sound_index: R.si};
+  return Object.assign(a, extra || {});
+}
+async function rollFocusPattern() {
+  const gi = +$('r-group').value, pi = $('r-pattern').value;
+  if (pi === '' || R.demo) { say('r-msg', 'no pattern selected'); return; }
+  if (!confirm(`Focus pattern ${pi} of ${($('r-group').selectedOptions[0] || {}).textContent || 'group'} on the unit?\n\nIn Maschine, focusing a pattern that is not in the focused scene adds it to that scene.`)) return;
+  try {
+    await call('focus_group', {group_index: gi});
+    await call('edit_pattern', {action: 'focus', group_index: gi, pattern_index: +pi});
+    await loadRollPatterns();
+    say('r-msg', 'pattern focused');
+  } catch (e) { say('r-msg', 'focus error: ' + String(e.message).slice(0, 150)); }
+}
+async function loadRollEvents() {
+  if (R.demo || !$('r-pattern').value) { R.events = []; renderRollEvents(); drawEvLane(); return; }
+  const gi = +$('r-group').value;
+  try {
+    const pr = await call('list_patterns', {group_index: gi});
+    R.focusedPattern = pr.focused_pattern_index != null ? pr.focused_pattern_index : null;
+    if (R.focusedPattern == null || String(R.focusedPattern) !== $('r-pattern').value) {
+      R.events = []; renderRollEvents(); drawEvLane(); say('r-ev-msg', 'pattern not focused — click Focus pattern'); return;
+    }
+    const gs = (await call('list_groups', {})).groups || [];
+    const cur = gs.find(g => g.focused);
+    if (!cur || cur.index !== gi) await call('focus_group', {group_index: gi});
+    const ev = await call('get_events', rollEventArgs());
+    R.events = ev.events || []; R.probLock = !!ev.probability_lock;
+    renderRollEvents(); drawEvLane();
+    say('r-ev-msg', `${R.events.length} event${R.events.length === 1 ? '' : 's'} · focused pattern ${R.focusedPattern}`);
+  } catch (e) {
+    R.events = []; renderRollEvents(); drawEvLane();
+    say('r-ev-msg', 'events: ' + String(e.message).slice(0, 130));
+  }
+}
+function rollEventDesc(ev) {
+  if (ev.type === 'note') return `note ${midiName(ev.pitch)} (${ev.pitch}) · v${ev.velocity} · len ${ev.length_ticks}`;
+  if (ev.type === 'cc') return `CC ${ev.controller} · ${ev.value}`;
+  if (ev.type === 'pitch_bend') return `bend · ${ev.value} (${ev.value - 8192 >= 0 ? '+' : ''}${ev.value - 8192})`;
+  if (ev.type === 'poly_pressure') return `poly ${midiName(ev.pitch)} (${ev.pitch}) · ${ev.value}`;
+  if (ev.type === 'channel_pressure') return `channel pressure · ${ev.value}`;
+  return `${ev.type} · ${ev.value ?? ''}`;
+}
+function renderRollEvents() {
+  const el = $('r-ev-list'); if (!el) return;
+  el.innerHTML = '';
+  if (!R.events.length) { el.innerHTML = '<div class="rowitem muted">no events in the focused pattern</div>'; return; }
+  const list = R.events.slice(0, 500);
+  for (const ev of list) {
+    const d = document.createElement('div'); d.className = 'evrow';
+    const meta = document.createElement('span'); meta.className = 'evmeta';
+    meta.innerHTML = `<span class="muted">#${ev.index}</span> · ${esc(ev.type)} · tick ${ev.position_ticks}${ev.muted ? ' · <b>muted</b>' : ''} · ${esc(rollEventDesc(ev))}`;
+    d.appendChild(meta);
+    if (ev.type === 'note') {
+      const prob = document.createElement('input');
+      prob.type = 'number'; prob.min = '0'; prob.max = '100'; prob.step = '1';
+      prob.value = ev.probability != null ? ev.probability : 100; prob.title = 'probability 0-100';
+      prob.onchange = () => rollEventSet({index: ev.index, probability: Math.max(0, Math.min(100, Math.round(Number(prob.value) || 0)))});
+      const ml = document.createElement('label'); ml.className = 'muted';
+      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !!ev.muted;
+      cb.onchange = () => rollEventSet({index: ev.index, muted: cb.checked});
+      ml.appendChild(cb); ml.appendChild(document.createTextNode(' mute'));
+      d.appendChild(prob); d.appendChild(ml);
+    }
+    const del = document.createElement('button'); del.textContent = '✕'; del.title = 'delete event';
+    del.onclick = () => rollEventDelete(ev.index);
+    d.appendChild(del);
+    el.appendChild(d);
+  }
+  if (R.events.length > list.length) {
+    const more = document.createElement('div'); more.className = 'rowitem muted';
+    more.textContent = `… ${R.events.length - list.length} more not shown`;
+    el.appendChild(more);
+  }
+}
+async function rollEventSet(patch) {
+  if (R.evBusy) return;
+  R.evBusy = true;
+  try {
+    const r = await call('set_events', rollEventArgs({events: [patch]}));
+    if (r && Array.isArray(r.events)) { R.events = r.events; renderRollEvents(); drawEvLane(); }
+    else await loadRollEvents();
+    say('r-ev-msg', 'event updated');
+  } catch (e) { say('r-ev-msg', 'set event: ' + String(e.message).slice(0, 130)); await loadRollEvents(); }
+  finally { R.evBusy = false; }
+}
+async function rollEventDelete(index) {
+  if (R.evBusy || !confirm('Delete event #' + index + ' from the focused pattern?')) return;
+  R.evBusy = true;
+  try {
+    const r = await call('delete_events', rollEventArgs({indices: [index]}));
+    if (r && Array.isArray(r.events)) { R.events = r.events; renderRollEvents(); drawEvLane(); }
+    else await loadRollEvents();
+    say('r-ev-msg', 'event deleted');
+  } catch (e) { say('r-ev-msg', 'delete event: ' + String(e.message).slice(0, 130)); await loadRollEvents(); }
+  finally { R.evBusy = false; }
+}
+async function rollEventAdd() {
+  if (R.evBusy) return;
+  const type = $('r-ev-type').value;
+  const pos = Math.round(Number($('r-ev-pos').value));
+  if (!Number.isFinite(pos) || pos < 0) { say('r-ev-msg', 'position must be a tick >= 0'); return; }
+  const val = Math.round(Number($('r-ev-val').value));
+  const ev = {position_ticks: pos, type, value: val};
+  if (type === 'cc') {
+    const c = Math.round(Number($('r-ev-controller').value));
+    if (!(val >= 0 && val <= 127)) { say('r-ev-msg', 'CC value must be 0-127'); return; }
+    if (!(c >= 0 && c <= 127)) { say('r-ev-msg', 'CC number must be 0-127'); return; }
+    ev.controller = c;
+  } else if (type === 'pitch_bend') {
+    if (!(val >= 0 && val <= 16383)) { say('r-ev-msg', 'pitch bend must be 0-16383'); return; }
+  } else if (type === 'poly_pressure') {
+    const p = Math.round(Number($('r-ev-pitch').value));
+    if (!(val >= 0 && val <= 127)) { say('r-ev-msg', 'pressure value must be 0-127'); return; }
+    if (!(p >= 0 && p <= 127)) { say('r-ev-msg', 'pitch must be 0-127'); return; }
+    ev.pitch = p;
+  } else if (!(val >= 0 && val <= 127)) { say('r-ev-msg', 'pressure value must be 0-127'); return; }
+  R.evBusy = true;
+  try {
+    const r = await call('add_midi_events', rollEventArgs({events: [ev]}));
+    if (r && Array.isArray(r.events)) { R.events = r.events; renderRollEvents(); drawEvLane(); }
+    else await loadRollEvents();
+    try {
+      const pr = await call('list_patterns', {group_index: +$('r-group').value});
+      const pat = (pr.patterns || []).find(p => p.index === R.focusedPattern);
+      if (pat && pat.length_ticks) { R.length = pat.length_ticks; fitRollView(); drawRoll(); }
+    } catch (e) {}
+    say('r-ev-msg', `added ${type} at tick ${pos}`);
+  } catch (e) { say('r-ev-msg', 'add event: ' + String(e.message).slice(0, 130)); }
+  finally { R.evBusy = false; }
+}
+function rollEventTypeSync() {
+  const t = $('r-ev-type').value;
+  const showC = t === 'cc', showP = t === 'poly_pressure';
+  $('r-ev-controller').style.display = showC ? '' : 'none';
+  $('r-ev-controller-label').style.display = showC ? '' : 'none';
+  $('r-ev-pitch').style.display = showP ? '' : 'none';
+  $('r-ev-pitch-label').style.display = showP ? '' : 'none';
+  const v = $('r-ev-val');
+  v.max = t === 'pitch_bend' ? '16383' : '127';
+  if (t === 'pitch_bend' && Number(v.value) <= 127) v.value = '8192';
+  if (t !== 'pitch_bend' && Number(v.value) > 127) v.value = '64';
+}
+function drawEvLane() {
+  const c = $('r-ev-canvas'); if (!c) return;
+  const parent = c.parentElement;
+  if (!parent || parent.clientWidth < 80) return;
+  const {w, h} = sizeCanvas(c, Math.max(96, Math.min(150, parent.clientHeight - 2 || 118)));
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = '#0c0e10'; ctx.fillRect(0, 0, w, h);
+  const left = 34, right = w - 8, top = 8, bot = h - 18;
+  const total = Math.max(1, R.length || 1);
+  ctx.strokeStyle = '#202329'; ctx.lineWidth = 1;
+  for (let i = 1; i < 16; i++) { const x = left + (right - left) * i / 16; ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bot); ctx.stroke(); }
+  ctx.fillStyle = '#8b9099'; ctx.font = '10px monospace';
+  ctx.fillText('0', 4, top + 8); ctx.fillText(total + 't', Math.max(left, right - 38), h - 4);
+  const evs = (R.events || []).filter(e => e.type !== 'note');
+  if (!evs.length) { ctx.fillText('no MIDI controller events', left + 6, top + 18); return; }
+  const colors = {pitch_bend: '#d98a3a', cc: '#5fbf7f', channel_pressure: '#7aa7d9', poly_pressure: '#d9625a'};
+  for (const e of evs) {
+    const x = left + Math.max(0, Math.min(1, (e.position_ticks || 0) / total)) * (right - left);
+    const norm = e.type === 'pitch_bend' ? (e.value || 0) / 16383 : (e.value || 0) / 127;
+    const y = bot - Math.max(0, Math.min(1, norm)) * (bot - top);
+    ctx.strokeStyle = colors[e.type] || '#d8dbe0';
+    ctx.beginPath(); ctx.moveTo(x, bot); ctx.lineTo(x, y); ctx.stroke();
+    ctx.fillStyle = colors[e.type] || '#d8dbe0';
+    ctx.beginPath(); ctx.arc(x, y, 2.5, 0, Math.PI * 2); ctx.fill();
+    if (e.type === 'cc' && evs.length <= 60) ctx.fillText('C' + e.controller, Math.min(right - 20, x + 3), Math.max(top + 9, y - 3));
+  }
+}
+function rollNoteFill() {
+  const sg = $('r-stepgrid');
+  if (sg && !sg.options.length) {
+    const opts = ['1 Bar', '1/2', '1/4', '1/8', '1/16', '1/32', '1/64', '1/128', '1 Bar T', '1/2T', '1/4T', '1/8T', '1/16T', '1/32T', '1/64T'];
+    sg.innerHTML = opts.map(x => `<option value="${x}">${x}</option>`).join('');
+  }
+  for (const id of ['r-rootnote', 'r-basekey']) {
+    const el = $(id);
+    if (el && !el.options.length) el.innerHTML = Array.from({length: 128}, (_, p) => `<option value="${p}">${p} · ${midiName(p)}</option>`).join('');
+  }
+}
+function renderNoteSettings(s) {
+  rollNoteFill();
+  R.noteSettings = s;
+  if ($('r-stepgrid')) $('r-stepgrid').value = s.step_grid || '1/16';
+  if ($('r-stepgrid-en')) $('r-stepgrid-en').checked = !!s.step_grid_enabled;
+  if ($('r-kbmode')) $('r-kbmode').checked = !!s.keyboard_mode;
+  if ($('r-rootnote')) $('r-rootnote').value = String(s.root_note != null ? s.root_note : 57);
+  if ($('r-basekey')) $('r-basekey').value = String(s.base_key != null ? s.base_key : 60);
+  if ($('r-problock')) $('r-problock').checked = !!s.probability_lock;
+  say('r-settings-msg', '');
+}
+async function loadNoteSettings() {
+  if (R.demo) return;
+  const s = sounds.find(x => x.index === R.si) || {};
+  const args = {group_index: +$('r-group').value, sound_index: R.si};
+  if (s.sound_id) args.sound_id = s.sound_id;
+  const ns = await call('get_note_settings', args);
+  renderNoteSettings(ns);
+}
+async function applyNoteSettings() {
+  if (R.demo) { say('r-settings-msg', 'demo'); return; }
+  const cur = R.noteSettings || {};
+  const want = {
+    step_grid: $('r-stepgrid').value,
+    step_grid_enabled: $('r-stepgrid-en').checked,
+    keyboard_mode: $('r-kbmode').checked,
+    root_note: +$('r-rootnote').value,
+    base_key: +$('r-basekey').value,
+    probability_lock: $('r-problock').checked,
+  };
+  const patch = {};
+  for (const k of Object.keys(want)) if (want[k] !== cur[k]) patch[k] = want[k];
+  if (!Object.keys(patch).length) { say('r-settings-msg', 'no changes'); return; }
+  const snd = sounds.find(x => x.index === R.si) || {};
+  patch.group_index = +$('r-group').value; patch.sound_index = R.si;
+  if (snd.sound_id) patch.sound_id = snd.sound_id;
+  try {
+    const r = await call('set_note_settings', patch);
+    if (r && r.step_grid) renderNoteSettings(r); else await loadNoteSettings();
+    say('r-settings-msg', 'note settings applied');
+    await loadRollEvents();
+  } catch (e) { say('r-settings-msg', 'note settings: ' + String(e.message).slice(0, 130)); }
+}
+async function rollExportMidi() {
+  if (!(window.maschine && window.maschine.exportMidi)) { say('r-msg', 'MIDI export needs the desktop app'); return; }
+  if (R.demo) { say('r-msg', 'demo cannot export'); return; }
+  const pi = $('r-pattern').value, gi = +$('r-group').value;
+  if (pi === '') { say('r-msg', 'no pattern selected'); return; }
+  try {
+    const pr = await call('list_patterns', {group_index: gi});
+    R.focusedPattern = pr.focused_pattern_index != null ? pr.focused_pattern_index : null;
+    if (R.focusedPattern == null || String(R.focusedPattern) !== pi) { say('r-msg', 'pattern not focused — click Focus pattern first'); return; }
+    const level = ($('r-midi-level') && $('r-midi-level').value) || 'group';
+    const gname = ($('r-group').selectedOptions[0] || {}).textContent || 'Group';
+    const pat = patterns.find(p => String(p.index) === pi);
+    say('r-msg', 'exporting MIDI…');
+    const r = await window.maschine.exportMidi({group_index: gi, level, sound_index: R.si, defaultName: `${gname} - ${(pat && pat.name) || 'pattern'}`});
+    say('r-msg', r ? 'MIDI saved: ' + r.path : 'MIDI export cancelled');
+  } catch (e) { say('r-msg', 'MIDI export: ' + String(e.message).slice(0, 180)); }
+}
+$('r-focus-pattern').onclick = rollFocusPattern;
+$('r-export-midi').onclick = rollExportMidi;
+$('r-ev-read').onclick = loadRollEvents;
+$('r-ev-add').onclick = rollEventAdd;
+$('r-ev-type').onchange = rollEventTypeSync;
+$('r-settings-apply').onclick = applyNoteSettings;
+rollEventTypeSync();
+rollNoteFill();
 
 /* ---- demo (offline) ---- */
 function loadDemo() {
@@ -1936,6 +2471,15 @@ async function projLoad() {
   } catch (e) { P.snapshots = []; say('p-msg', 'snapshot list: ' + e.message); }
   try { P.project = await call('get_project', {}); }
   catch (e) { P.project = null; say('p-msg', 'project: ' + e.message); }
+  if (P.project && $('p-save-path')) {
+    if (!$('p-save-path').value || $('p-save-path').value === P.lastFile) $('p-save-path').value = P.project.file || '';
+    P.lastFile = P.project.file || '';
+  }
+  try {
+    const li = await call('get_location_issues', {});
+    const n = (li.groups || []).length;
+    if ($('p-loc')) $('p-loc').textContent = li.has_location_issues ? `${n} group${n === 1 ? '' : 's'} missing files` : 'locations ok';
+  } catch (e) {}
   if (P.sel && !P.snapshots.some(s => s.folder === P.sel)) P.sel = null;
   if (!P.sel && P.snapshots.length) P.sel = P.snapshots[0].folder;
   projRender();
@@ -2091,6 +2635,173 @@ function kitPlay(i) {
   KIT.voices[i] = { src };
   src.onended = () => { if (KIT.voices[i] && KIT.voices[i].src === src) delete KIT.voices[i]; };
 }
+function fileUriToPath(uri) {
+  const s = String(uri || '').trim();
+  if (!s.startsWith('file://')) return null;
+  try {
+    const u = new URL(s);
+    let p = decodeURIComponent(u.pathname || '');
+    if (/^\/[A-Za-z]:/.test(p)) p = p.slice(1);
+    if (window.maschine && window.maschine.platform === 'win32') p = p.replace(/\//g, '\\');
+    return p || null;
+  } catch (e) { return null; }
+}
+function isAudioPath(p) { return /\.(wav|aif|aiff|mp3|flac|ogg|m4a|opus)$/i.test(String(p || '')); }
+function isAudioDrag(dt) {
+  if (!dt) return false;
+  const types = [...(dt.types || [])];
+  return types.includes('Files') || types.includes('text/uri-list') || types.includes('text/plain') ||
+    types.includes('DownloadURL') || types.some(t => /^audio\//i.test(t));
+}
+async function audioPathsFromDrop(dt) {
+  const out = [], errs = [];
+  const add = p => { if (p && !out.some(x => x.path === p)) out.push({ path: p, name: String(p).split(/[\\/]/).pop() }); };
+  const files = dt && dt.files ? [...dt.files] : [];
+  const extra = [];
+  try {
+    if (dt && dt.items) for (const it of [...dt.items]) {
+      if (it.kind !== 'file') continue;
+      const f = it.getAsFile();
+      if (!f) continue;
+      if (!files.some(x => x === f || (x.name === f.name && x.size === f.size && x.lastModified === f.lastModified))) extra.push(f);
+    }
+  } catch (e) {}
+  for (const f of [...files, ...extra]) {
+    if (!f) continue;
+    const nm = f.name || 'drop.wav';
+    const p = (window.maschine && window.maschine.pathForFile) ? window.maschine.pathForFile(f) : null;
+    if (p && isAudioPath(p)) { add(p); continue; }
+    try {
+      if (!(window.maschine && window.maschine.stageAudio)) throw new Error('staging unavailable');
+      const ab = await f.arrayBuffer();
+      if (!ab || !ab.byteLength) throw new Error('empty file');
+      const st = await window.maschine.stageAudio(nm, new Uint8Array(ab));
+      add(st.path);
+      say('k-msg', 'staged drop → ' + st.path);
+    } catch (e) { errs.push(nm + ': ' + String(e.message || e).slice(0, 80)); }
+  }
+  let uriText = '', plain = '', dl = '';
+  try { uriText = dt ? (dt.getData('text/uri-list') || '') : ''; } catch (e) {}
+  try { plain = dt ? (dt.getData('text/plain') || '') : ''; } catch (e) {}
+  try { dl = dt ? (dt.getData('DownloadURL') || '') : ''; } catch (e) {}
+  for (const line of uriText.split(/\r?\n/)) {
+    if (!line || line.startsWith('#')) continue;
+    if (line.startsWith('file://')) { const p = fileUriToPath(line); if (isAudioPath(p)) add(p); }
+  }
+  for (const line of plain.split(/\r?\n/)) {
+    const t = line.trim(); if (!t) continue;
+    if (t.startsWith('file://')) { const p = fileUriToPath(t); if (isAudioPath(p)) add(p); }
+    else if (!/^[a-z]+:\/\//i.test(t) && isAudioPath(t)) add(t);
+  }
+  if (dl) {
+    for (const part of dl.split(/\r?\n/)) {
+      const bits = part.split(':');
+      const maybe = bits.slice(2).join(':');
+      if (maybe.startsWith('file://')) { const p = fileUriToPath(maybe); if (isAudioPath(p)) add(p); }
+    }
+  }
+  if (!out.length && dt) {
+    for (const t of [...(dt.types || [])]) {
+      if (!/^audio\//i.test(t)) continue;
+      try {
+        const s = dt.getData(t);
+        if (s && s.length) {
+          const u8 = new Uint8Array(s.length);
+          for (let i = 0; i < s.length; i++) u8[i] = s.charCodeAt(i) & 0xff;
+          const ext = t.includes('mpeg') ? '.mp3' : t.includes('ogg') ? '.ogg' : '.wav';
+          const st = await window.maschine.stageAudio('raw-drop' + ext, u8);
+          add(st.path);
+          break;
+        }
+      } catch (e) {}
+    }
+  }
+  return { items: out, errors: errs };
+}
+async function kitDropAudio(dt, padIndex) {
+  const r = await audioPathsFromDrop(dt);
+  if (!r.items.length) {
+    say('k-msg', r.errors.length ? 'drop failed: ' + r.errors[0] : 'no audio files in drop');
+    return;
+  }
+  let i = padIndex != null ? padIndex : KIT.sel;
+  if (padIndex == null && KIT.pads[i].buffer) {
+    const free = KIT.pads.findIndex(p => !p.buffer);
+    if (free >= 0) i = free;
+  }
+  for (const it of r.items) {
+    if (i >= 16) { say('k-msg', 'all 16 pads are full'); break; }
+    KIT.sel = i;
+    await kitAssignPath(i, it.path);
+    i++;
+  }
+  if (r.errors.length) say('k-msg', 'some drops failed: ' + r.errors[0]);
+}
+function kitDropBind() {
+  const sec = $('kit'); if (!sec) return;
+  let depth = 0;
+  sec.addEventListener('dragenter', e => { if (isAudioDrag(e.dataTransfer)) { depth++; sec.classList.add('dragging'); } });
+  sec.addEventListener('dragover', e => {
+    if (!isAudioDrag(e.dataTransfer)) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = 'copy';
+  });
+  sec.addEventListener('dragleave', e => {
+    if (!isAudioDrag(e.dataTransfer)) return;
+    depth = Math.max(0, depth - 1);
+    if (!depth) sec.classList.remove('dragging');
+  });
+  sec.addEventListener('drop', async e => {
+    if (e.target && e.target.closest && e.target.closest('.pad')) return;
+    if (!isAudioDrag(e.dataTransfer)) return;
+    e.preventDefault(); depth = 0; sec.classList.remove('dragging');
+    await kitDropAudio(e.dataTransfer);
+  });
+}
+async function loadLocalIntoFocusedSound(path, name) {
+  if (!(window.maschine && window.maschine.uploadSample)) throw new Error('upload needs the desktop app');
+  if (!path) throw new Error('no local file path');
+  await call('get_app_info', {});
+  const host = kitUnitHost();
+  if (!host) throw new Error('no Maschine+ host');
+  try {
+    const p = await call('get_project', {});
+    if (p.file && p.modified) await call('save_project', {path: p.file, overwrite: true}, 120000);
+  } catch (e) {}
+  const base = String(name || path.split(/[\\/]/).pop() || 'drop.wav');
+  const ext = (base.match(/\.[^.]+$/) || ['.wav'])[0].toLowerCase();
+  const fname = kitSafeName(base.replace(/\.[^.]+$/, ''), 'drop') + ' ' + Date.now().toString(36) + ext;
+  const dir = '/run/media/mmcblk0p1/Native Instruments/User Content/Maschine Assistant Drops';
+  await window.maschine.uploadSample(host, path, dir, fname);
+  try { await call('rescan_library', {}); } catch (e) {}
+  for (let i = 0; i < 200; i++) {
+    try { const cp = await call('get_content_paths', {}); if (!cp.scanning) break; } catch (e) {}
+    await new Promise(r => setTimeout(r, 150));
+  }
+  const remote = dir + '/' + fname;
+  await call('load_into_sound', {path: remote}, 120000);
+  return remote;
+}
+function seDropBind() {
+  const sec = $('sample'); if (!sec) return;
+  let depth = 0;
+  sec.addEventListener('dragenter', e => { if (isAudioDrag(e.dataTransfer)) { depth++; sec.classList.add('dragging'); } });
+  sec.addEventListener('dragover', e => { if (!isAudioDrag(e.dataTransfer)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+  sec.addEventListener('dragleave', e => { if (!isAudioDrag(e.dataTransfer)) return; depth = Math.max(0, depth - 1); if (!depth) sec.classList.remove('dragging'); });
+  sec.addEventListener('drop', async e => {
+    if (!isAudioDrag(e.dataTransfer)) return;
+    e.preventDefault(); depth = 0; sec.classList.remove('dragging');
+    const r = await audioPathsFromDrop(e.dataTransfer);
+    if (!r.items.length) { say('se-msg', r.errors[0] || 'no audio in drop'); return; }
+    const it = r.items[0];
+    if (!confirm(`Load ${it.name} into the focused sound on the unit?\n\nIt uploads to User Content/Maschine Assistant Drops and replaces the focused sound's sample. The open project is saved first if it has a file.`)) return;
+    say('se-msg', 'uploading ' + it.name + '…');
+    try {
+      const remote = await loadLocalIntoFocusedSound(it.path, it.name);
+      say('se-msg', 'loaded ' + remote.split('/').pop());
+      await seLoad(true);
+    } catch (err) { say('se-msg', 'drop load failed: ' + String(err.message || err).slice(0, 220)); }
+  });
+}
 function renderKit() {
   const g = $('k-grid'); if (!g) return; g.innerHTML = '';
   KIT.pads.forEach((p, i) => {
@@ -2103,11 +2814,9 @@ function renderKit() {
     d.ondragover = e => { e.preventDefault(); d.classList.add('drag'); };
     d.ondragleave = () => d.classList.remove('drag');
     d.ondrop = async e => {
-      e.preventDefault(); d.classList.remove('drag');
-      const f = e.dataTransfer.files && e.dataTransfer.files[0];
-      if (f) { await kitAssignFile(i, f); return; }
-      const p = e.dataTransfer.getData('text/plain');
-      if (p && /\.(wav|aif|aiff|mp3|flac|ogg|m4a|opus)$/i.test(p)) await kitAssignPath(i, p);
+      e.preventDefault(); e.stopPropagation(); d.classList.remove('drag');
+      if ($('kit')) $('kit').classList.remove('dragging');
+      await kitDropAudio(e.dataTransfer, i);
     };
     g.appendChild(d);
   });
@@ -3248,6 +3957,10 @@ const _ICONS = {
   minus: '<path d="M5 12h14"/>',
   left: '<path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/>',
   right: '<path d="M5 12h19"/><path d="M12 5l7 7-7 7"/>',
+  target: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>',
+  cloud: '<path d="M6 18h11a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.5 9 4.5 4.5 0 0 0 6 18z"/>',
+  list: '<path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>',
 };
 function injectIcons() {
   document.querySelectorAll('[data-ico]').forEach(el => {
@@ -3265,7 +3978,8 @@ function injectIcons() {
 const AR = { groups: [], patterns: {}, scenes: [], sections: [], tpb: 960, bar: 3840,
   selScene: null, selSection: null, view: 'idea_space', song: false, follow: false,
   timer: null, raf: 0, tp: null, tpAt: 0, polling: false, dragSec: null, dragScene: null,
-  stemModes: {}, bouncing: false, stemOut: null };
+  stemModes: {}, bouncing: false, stemOut: null,
+  clips: [], clipGroup: null, selClip: null, clipTpb: 960 };
 const AR_PX = 64;
 function arrSceneName(i) { const s = AR.scenes.find(x => x.index === i); return s ? (s.name || ('Scene ' + (s.index + 1))) : '—'; }
 function arrTotal() { let t = 0; for (const s of AR.sections) t = Math.max(t, (s.position_ticks || 0) + (s.length_ticks || 0)); return t; }
@@ -3731,11 +4445,11 @@ function arrStartResize(ev, s, block) {
   window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
 }
 function arrRender() {
-  arrRenderScenes(); arrRenderSceneEditor(); arrRenderTimeline(); arrRenderStems();
+  arrRenderScenes(); arrRenderSceneEditor(); arrRenderTimeline(); arrRenderClips(); arrRenderClipEditor(); arrRenderStems();
   $('a-view-idea').classList.toggle('on', AR.view === 'idea_space');
   $('a-view-time').classList.toggle('on', AR.view === 'timeline');
   $('a-songlayer').checked = !!AR.song;
-  say('a-msg', `view: ${AR.view} · ${AR.scenes.length} scenes · ${AR.sections.length} sections`);
+  say('a-msg', `view: ${AR.view} · ${AR.scenes.length} scenes · ${AR.sections.length} sections · ${AR.clips.length} clips`);
 }
 async function arrLoad() {
   try {
@@ -3748,8 +4462,149 @@ async function arrLoad() {
     AR.tp = await call('get_transport', {}); AR.tpAt = performance.now();
     if (AR.selScene == null || !AR.scenes.some(s => s.index === AR.selScene)) AR.selScene = AR.scenes.length ? AR.scenes[0].index : null;
     if (AR.selSection != null && !AR.sections.some(s => s.index === AR.selSection)) AR.selSection = null;
+    await arrLoadClips();
     arrRender();
   } catch (e) { say('a-msg', 'error: ' + String(e.message).slice(0, 80)); }
+}
+async function arrLoadClips() {
+  const el = $('a-clip-group'); if (!el) return;
+  const focused = (AR.groups.find(g => g.focused) || AR.groups[0] || {}).index;
+  if (AR.clipGroup == null || !AR.groups.some(g => g.index === AR.clipGroup)) AR.clipGroup = focused != null ? focused : null;
+  el.innerHTML = (AR.groups || []).map(g => `<option value="${g.index}">${esc(g.name || ('Group ' + (g.index + 1)))}</option>`).join('');
+  if (AR.clipGroup != null) el.value = String(AR.clipGroup);
+  await arrReloadClips();
+}
+async function arrReloadClips() {
+  if (AR.clipGroup == null) { AR.clips = []; AR.selClip = null; return; }
+  try {
+    const r = await call('list_clips', { group_index: AR.clipGroup });
+    AR.clips = r.clips || []; AR.clipTpb = r.ticks_per_beat || AR.tpb || 960;
+    if (AR.selClip != null && !AR.clips.some(c => c.index === AR.selClip)) AR.selClip = null;
+    if (AR.selClip == null) {
+      const f = AR.clips.find(c => c.focused);
+      AR.selClip = f ? f.index : (AR.clips.length ? AR.clips[0].index : null);
+    }
+  } catch (e) { AR.clips = []; AR.selClip = null; say('a-msg', 'clips: ' + String(e.message).slice(0, 80)); }
+}
+function arrClipBars(ticks) { return ((ticks || 0) / (AR.bar || 3840)).toFixed(2); }
+function arrRenderClips() {
+  const inner = $('a-clip-track-inner'); if (!inner) return;
+  const bar = AR.bar || 3840;
+  const clipEnd = Math.max(0, ...AR.clips.map(c => (c.position_ticks || 0) + (c.length_ticks || 0)));
+  const totalBars = Math.max(1, Math.ceil(Math.max(arrTotal(), clipEnd, bar) / bar));
+  inner.style.width = (totalBars * AR_PX) + 'px';
+  inner.innerHTML = '';
+  for (const c of AR.clips) {
+    const d = document.createElement('div');
+    d.className = 'arrclip' + (c.index === AR.selClip ? ' sel' : '');
+    d.style.left = ((c.position_ticks || 0) / bar * AR_PX) + 'px';
+    d.style.width = Math.max(18, (c.length_ticks || bar) / bar * AR_PX - 2) + 'px';
+    d.innerHTML = `<span>Clip ${c.index + 1} · ${arrClipBars(c.length_ticks)}b · ${c.event_count || 0}ev</span><div class="handle" title="drag to resize"></div>`;
+    d.onclick = e => { e.stopPropagation(); AR.selClip = c.index; arrRenderClips(); arrRenderClipEditor(); };
+    d.draggable = true;
+    d.ondragstart = e => { try { e.dataTransfer.setData('text/plain', 'clip:' + c.index); e.dataTransfer.effectAllowed = 'move'; } catch (err) {} };
+    d.ondragover = e => e.preventDefault();
+    d.ondrop = async e => { e.preventDefault(); e.stopPropagation(); };
+    const h = d.querySelector('.handle');
+    if (h) h.onmousedown = ev => arrStartClipResize(ev, c, d, 'length');
+    d.onmousedown = ev => { if (ev.target === h) return; arrStartClipMove(ev, c, d); };
+    inner.appendChild(d);
+  }
+  if (!AR.clips.length) inner.insertAdjacentHTML('afterbegin', '<span class="muted" style="position:absolute;left:8px;top:14px;font-size:11px">no song clips for this group — set a bar and hit Clip</span>');
+}
+function arrRenderClipEditor() {
+  const el = $('a-clip-editor'); if (!el) return;
+  const c = AR.clips.find(x => x.index === AR.selClip);
+  if (!c) { el.innerHTML = '<span class="muted">no clip selected</span>'; return; }
+  const step = AR.bar || 3840;
+  const startVal = c.start_ticks != null ? c.start_ticks : (c.position_ticks || 0);
+  el.innerHTML = `<span class="muted">clip ${c.index + 1}</span>
+    <label class="muted">pos</label><input id="a-clip-pos" type="number" min="0" step="${step}" value="${c.position_ticks || 0}" style="width:110px">
+    <label class="muted">start</label><input id="a-clip-start" type="number" min="0" step="${step}" value="${startVal}" style="width:110px">
+    <label class="muted">len</label><input id="a-clip-len" type="number" min="1" step="${step}" value="${c.length_ticks || step}" style="width:110px">
+    <button id="a-clip-apply" data-ico="check">Apply</button>
+    <button id="a-clip-dup" data-ico="copy">Dup</button>
+    <button id="a-clip-double" data-ico="plus">Double</button>
+    <button id="a-clip-del" data-ico="minus">Delete</button>`;
+  injectIcons(el);
+  $('a-clip-apply').onclick = arrClipApply;
+  $('a-clip-dup').onclick = () => arrClipAction('duplicate');
+  $('a-clip-double').onclick = () => arrClipAction('double');
+  $('a-clip-del').onclick = () => arrClipAction('delete');
+}
+async function arrClipRefresh(song) {
+  if (song) {
+    try { const a = await call('get_arranger', {}); AR.view = a.view || AR.view; AR.song = !!a.song_layer; AR.bar = a.arrange_grid_ticks || AR.bar; } catch (e) {}
+  }
+  await arrReloadClips();
+  arrRender();
+}
+async function arrClipNew() {
+  if (AR.clipGroup == null) { say('a-msg', 'no group selected'); return; }
+  const bar = Math.max(1, Math.round(+$('a-clip-bar').value || 1));
+  const position_ticks = (bar - 1) * (AR.bar || 3840);
+  try {
+    const r = await call('create_clip', { group_index: AR.clipGroup, position_ticks });
+    AR.selClip = r.clip_index != null ? r.clip_index : null;
+    await arrClipRefresh(true);
+    say('a-msg', 'created clip at bar ' + bar);
+  } catch (e) { say('a-msg', 'clip error: ' + String(e.message).slice(0, 140)); }
+}
+async function arrClipApply() {
+  const c = AR.clips.find(x => x.index === AR.selClip); if (!c) return;
+  const args = { group_index: AR.clipGroup, clip_index: c.index };
+  let changed = false;
+  const pos = Math.round(Number($('a-clip-pos').value));
+  const start = Math.round(Number($('a-clip-start').value));
+  const len = Math.round(Number($('a-clip-len').value));
+  if (Number.isFinite(pos) && pos >= 0 && pos !== (c.position_ticks || 0)) { args.position_ticks = pos; changed = true; }
+  const curStart = c.start_ticks != null ? c.start_ticks : (c.position_ticks || 0);
+  if (Number.isFinite(start) && start >= 0 && start !== curStart) { args.start_ticks = start; changed = true; }
+  if (Number.isFinite(len) && len > 0 && len !== (c.length_ticks || 0)) { args.length_ticks = len; changed = true; }
+  if (!changed) { say('a-msg', 'no clip changes'); return; }
+  try { await call('set_clip', args); await arrClipRefresh(false); say('a-msg', 'clip updated'); }
+  catch (e) { say('a-msg', 'clip error: ' + String(e.message).slice(0, 140)); }
+}
+async function arrClipAction(action) {
+  if (AR.selClip == null) return;
+  if (action === 'delete' && !confirm('Delete song clip ' + (AR.selClip + 1) + ' from this group?')) return;
+  try {
+    const r = await call('edit_clip', { action, group_index: AR.clipGroup, clip_index: AR.selClip });
+    if (action !== 'delete' && r && r.clip_index != null) AR.selClip = r.clip_index;
+    if (action === 'delete') AR.selClip = null;
+    await arrClipRefresh(action !== 'delete');
+    say('a-msg', 'clip ' + action);
+  } catch (e) { say('a-msg', 'clip error: ' + String(e.message).slice(0, 140)); }
+}
+function arrStartClipMove(ev, clip, block) {
+  ev.preventDefault(); ev.stopPropagation();
+  const startX = ev.clientX, origLeft = block.getBoundingClientRect().left, bar = AR.bar || 3840;
+  const startPos = clip.position_ticks || 0;
+  const move = e2 => { const dx = e2.clientX - startX; block.style.left = Math.max(0, (origLeft - block.parentElement.getBoundingClientRect().left) + dx) + 'px'; };
+  const up = async e2 => {
+    window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up);
+    const dx = e2.clientX - startX;
+    const ticks = Math.max(0, Math.round((startPos + dx / AR_PX * bar) / bar) * bar);
+    if (ticks === startPos) { arrRenderClips(); return; }
+    try { await call('set_clip', { group_index: AR.clipGroup, clip_index: clip.index, position_ticks: ticks, snap: true }); AR.selClip = clip.index; await arrClipRefresh(false); }
+    catch (e) { arrRenderClips(); say('a-msg', 'clip error: ' + String(e.message).slice(0, 120)); }
+  };
+  window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
+}
+function arrStartClipResize(ev, clip, block) {
+  ev.preventDefault(); ev.stopPropagation();
+  const startX = ev.clientX, origW = block.getBoundingClientRect().width, bar = AR.bar || 3840;
+  const startLen = clip.length_ticks || bar;
+  const move = e2 => { const w = Math.max(16, origW + (e2.clientX - startX)); block.style.width = w + 'px'; };
+  const up = async e2 => {
+    window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up);
+    const w = Math.max(16, origW + (e2.clientX - startX));
+    const ticks = Math.max(bar, Math.round((w / AR_PX) * bar / bar) * bar);
+    if (ticks === startLen) { arrRenderClips(); return; }
+    try { await call('set_clip', { group_index: AR.clipGroup, clip_index: clip.index, length_ticks: ticks }); AR.selClip = clip.index; await arrClipRefresh(false); }
+    catch (e) { arrRenderClips(); say('a-msg', 'clip error: ' + String(e.message).slice(0, 120)); }
+  };
+  window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
 }
 function arrStopFollow() {
   AR.follow = false;
@@ -3775,6 +4630,11 @@ async function arrPoll() {
 }
 function arrBind() {
   $('a-refresh').onclick = () => arrLoad();
+  if ($('a-clip-group')) $('a-clip-group').onchange = async e => {
+    AR.clipGroup = +e.target.value; AR.selClip = null;
+    await arrReloadClips(); arrRenderClips(); arrRenderClipEditor();
+  };
+  if ($('a-clip-new')) $('a-clip-new').onclick = arrClipNew;
   $('a-bounce').onclick = arrBounceStems;
   $('a-stem-open').onclick = async () => { if (AR.stemOut && window.maschine && window.maschine.openPath) await window.maschine.openPath(AR.stemOut); };
   $('a-follow').onchange = e => { if (e.target.checked) { AR.follow = true; arrLoad(); arrPoll(); } else arrStopFollow(); };
@@ -3867,8 +4727,827 @@ $('tg-scan').onclick = tgScan;
 $('tg-apply').onclick = tgApply;
 $('tg-export').onclick = tgExport;
 
+/* ====================================================================
+   PROJECT FILE ACTIONS
+   ==================================================================== */
+async function projFileSaveNow() {
+  try {
+    const p = await call('get_project', {});
+    if (!p.file) { say('p-file-msg', 'no .mxprj file yet — use Save as'); return; }
+    await call('save_project', {path: p.file, overwrite: true}, 120000);
+    say('p-file-msg', 'saved ' + p.file.split('/').pop());
+    await projLoad();
+  } catch (e) { say('p-file-msg', 'save: ' + String(e.message || e).slice(0, 160)); }
+}
+async function projFileSaveAs(withSamples) {
+  const path = ($('p-save-path').value || '').trim();
+  if (!/^\/.*\.mxprj$/i.test(path)) { say('p-file-msg', 'path must be an absolute .mxprj on the unit'); return; }
+  const what = withSamples ? 'Save the project and copy its samples next to it?' : 'Save the open project to this path?';
+  if (!confirm(`${what}\n\n${path}\n\nA different path changes the open project's file path and name.` + (withSamples ? '\n\nSave with samples repoints the open project at the copies in "<name> Samples".' : ''))) return;
+  try {
+    say('p-file-msg', withSamples ? 'saving project with samples…' : 'saving project…');
+    const r = withSamples
+      ? await call('save_project_with_samples', {path, overwrite: true}, 120000)
+      : await call('save_project', {path, overwrite: true}, 120000);
+    say('p-file-msg', withSamples ? 'saved with samples: ' + ((r && r.samples_folder) || path) : 'saved ' + path.split('/').pop());
+    await projLoad();
+  } catch (e) { say('p-file-msg', 'save error: ' + String(e.message || e).slice(0, 180)); }
+}
+async function projFileNew() {
+  try {
+    const p = await call('get_project', {});
+    if (p.modified) {
+      if (!confirm(`The open project "${p.name || 'Untitled'}" has unsaved changes.\n\nDiscard them and create a new empty project? Cancel to save first.`)) return;
+    } else if (!confirm('Create a new empty project? The open project stays on disk if it is saved.')) return;
+    await call('new_project', {discard_changes: true});
+    say('p-file-msg', 'new project created');
+    await projLoad();
+  } catch (e) { say('p-file-msg', 'new project: ' + String(e.message || e).slice(0, 160)); }
+}
+
+/* ====================================================================
+   CHAIN BUILDER (Slots, internal modules, plug-ins)
+   ==================================================================== */
+const CH = {level: 'sound', groups: [], group: null, sound: null, chain: null, modules: null,
+  plugins: {instrument: null, effect: null}, busy: false};
+
+async function chainLoad() {
+  if (CH.busy) return;
+  CH.busy = true;
+  try {
+    const lg = await call('list_groups', {});
+    CH.groups = lg.groups || [];
+    const gsel = $('ch-group');
+    const prevG = CH.group;
+    gsel.innerHTML = CH.groups.map(g => `<option value="${g.index}">${esc(g.name || ('Group ' + (g.index + 1)))}</option>`).join('');
+    const g = CH.groups.find(x => x.index === prevG) || CH.groups.find(x => x.focused) || CH.groups[0];
+    CH.group = g ? g.index : null;
+    if (g) { gsel.value = String(g.index); await chainLoadSounds(g.index, prevG === g.index); }
+    else { $('ch-sound').innerHTML = ''; CH.sound = null; }
+    await chainRead();
+    await chainSourceChange();
+  } catch (e) { say('ch-msg', 'chain: ' + String(e.message || e).slice(0, 160)); }
+  finally { CH.busy = false; }
+}
+async function chainLoadSounds(gi, keep) {
+  const r = await call('list_sounds', {group_index: gi});
+  const ss = (r.sounds || []).slice(0, 16);
+  const sel = $('ch-sound');
+  sel.innerHTML = ss.map(s => `<option value="${s.index}">${s.index} · ${esc(s.name || 'Sound')}</option>`).join('');
+  const f = ss.find(s => s.focused) || ss[0];
+  if (keep && CH.sound != null && ss.some(s => s.index === CH.sound)) sel.value = String(CH.sound);
+  else { CH.sound = f ? f.index : null; if (f) sel.value = String(f.index); }
+  sel.disabled = CH.level !== 'sound';
+}
+function chainTargetArgs() {
+  const level = $('ch-level').value;
+  const a = {level};
+  if (level !== 'master') a.group_index = +$('ch-group').value;
+  if (level === 'sound') a.sound_index = +$('ch-sound').value;
+  return a;
+}
+async function chainRead() {
+  const level = $('ch-level').value, gi = +$('ch-group').value, si = +$('ch-sound').value;
+  CH.level = level;
+  if (Number.isFinite(gi)) CH.group = gi;
+  if (Number.isFinite(si)) CH.sound = si;
+  const args = {level};
+  if (level !== 'master') args.group_index = CH.group;
+  if (level === 'sound') args.sound_index = CH.sound;
+  if (level !== 'master' && CH.group == null) { say('ch-msg', 'no group'); return; }
+  if (level === 'sound' && CH.sound == null) { say('ch-msg', 'no sound'); return; }
+  try {
+    say('ch-msg', 'reading…');
+    const r = await call('get_chain', args);
+    CH.chain = r;
+    const g = CH.groups.find(x => x.index === CH.group);
+    const snd = ($('ch-sound').selectedOptions[0] || {}).textContent || 'Sound';
+    const target = level === 'master' ? 'Master' : (level === 'group' ? (g && g.name || 'Group') : `${g && g.name || 'Group'} / ${snd}`);
+    say('ch-target', target);
+    renderChainSlots();
+    say('ch-detail', JSON.stringify(r, null, 1));
+    const slots = r.slots || [];
+    $('ch-slotno').innerHTML = slots.length ? slots.map(sl => `<option value="${sl.index}">${sl.index}</option>`).join('') : '<option value="0">0</option>';
+    say('ch-msg', `${slots.length} slot${slots.length === 1 ? '' : 's'}`);
+  } catch (e) { CH.chain = null; renderChainSlots(); say('ch-msg', 'chain: ' + String(e.message || e).slice(0, 160)); }
+}
+function renderChainSlots() {
+  const el = $('ch-slots'); if (!el) return;
+  el.innerHTML = '';
+  const slots = (CH.chain && CH.chain.slots) || [];
+  if (!slots.length) { el.innerHTML = '<div class="rowitem muted">no slots in this chain</div>'; return; }
+  for (const sl of slots) {
+    const d = document.createElement('div'); d.className = 'librow';
+    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = `${sl.index} · ${sl.name || '?'}`;
+    const meta = document.createElement('span'); meta.className = 'meta'; meta.textContent = sl.plugin ? 'plug-in' : 'module';
+    d.append(nm, meta);
+    const up = document.createElement('button'); up.textContent = '↑'; up.title = 'move up'; up.disabled = sl.index <= 0;
+    up.onclick = () => chainMove(sl.index, sl.index - 1);
+    const dn = document.createElement('button'); dn.textContent = '↓'; dn.title = 'move down'; dn.disabled = sl.index >= slots.length - 1;
+    dn.onclick = () => chainMove(sl.index, sl.index + 1);
+    const ed = document.createElement('button'); ed.textContent = 'Edit'; ed.title = 'open parameters in Synth';
+    ed.onclick = () => chainEdit(sl.index);
+    const rm = document.createElement('button'); rm.textContent = '✕'; rm.title = 'remove slot';
+    rm.onclick = () => chainRemove(sl.index, sl.name || '');
+    d.append(up, dn, ed, rm);
+    el.appendChild(d);
+  }
+}
+async function chainSourceChange() {
+  const src = $('ch-source').value, sel = $('ch-item');
+  sel.innerHTML = '';
+  try {
+    if (src === 'internal') {
+      if (!CH.modules) CH.modules = await call('list_internal_modules', {});
+      const m = CH.modules;
+      let h = '';
+      if ((m.instruments || []).length) h += '<optgroup label="Instruments">' + m.instruments.map(n => `<option value="internal:${esc(n)}">${esc(n)}</option>`).join('') + '</optgroup>';
+      if ((m.effects || []).length) h += '<optgroup label="Effects">' + m.effects.map(n => `<option value="internal:${esc(n)}">${esc(n)}</option>`).join('') + '</optgroup>';
+      sel.innerHTML = h || '<option value="">no internal modules</option>';
+    } else {
+      const kind = src;
+      if (!CH.plugins[kind]) {
+        const r = await call('list_available_plugins', {kind});
+        CH.plugins[kind] = r.plugins || [];
+      }
+      sel.innerHTML = CH.plugins[kind].map((p, i) => `<option value="plugin:${i}">${esc(p.name)} — ${esc(p.vendor || '')} (${esc(p.format || '')})</option>`).join('') || '<option value="">none installed</option>';
+    }
+    say('ch-add-msg', '');
+  } catch (e) { sel.innerHTML = '<option value="">error loading list</option>'; say('ch-add-msg', 'list: ' + String(e.message || e).slice(0, 120)); }
+}
+async function chainAdd() {
+  if (CH.busy) return;
+  const src = $('ch-source').value, v = $('ch-item').value;
+  if (!v) { say('ch-add-msg', 'pick a module or plug-in'); return; }
+  const target = chainTargetArgs();
+  const placement = $('ch-place').value;
+  const slotNo = Number(isNaN(+$('ch-slotno').value) ? 0 : +$('ch-slotno').value);
+  let args = Object.assign({}, target), callName = 'create_module', itemLabel = '';
+  if (src === 'internal') {
+    args.name = v.slice('internal:'.length); itemLabel = args.name;
+    if (placement === 'replace') args.slot_index = slotNo;
+    else if (placement === 'pos') args.position = slotNo;
+  } else {
+    const list = CH.plugins[src] || [];
+    const idx = parseInt(v.slice('plugin:'.length), 10);
+    const p = list[idx];
+    if (!p) { say('ch-add-msg', 'plug-in not found'); return; }
+    callName = 'add_plugin';
+    itemLabel = p.name;
+    args = Object.assign(args, {name: p.name, kind: src, format: p.format});
+    if (p.vendor) args.vendor = p.vendor;
+    if (placement === 'pos') args.position = slotNo;
+  }
+  if (target.level !== 'sound' && (src === 'instrument' || /\b(Sampler|Audio|Kick|Snare|Hi-hat|Tom|Percussion|Cymbal|Bass Synth|Poly Synth)\b/.test(itemLabel))) {
+    say('ch-add-msg', 'instruments only go into a Sound chain'); return;
+  }
+  if (placement === 'replace' && !confirm(`Replace slot ${slotNo} with ${itemLabel}?${src !== 'internal' ? '\n\nThe existing slot is removed first.' : ''}`)) return;
+  if (placement !== 'replace' && target.level === 'sound' && src !== 'effect' && /\b(Sampler|Audio|Kick|Snare|Hi-hat|Tom|Percussion|Cymbal|Bass Synth|Poly Synth)\b/.test(itemLabel) && (CH.chain && (CH.chain.slots || []).some(sl => sl.index === 0))) {
+    if (!confirm(`${itemLabel} is an instrument. Adding it to a non-empty Sound replaces slot 0 (${CH.chain.slots[0].name}). Continue?`)) return;
+  }
+  CH.busy = true; say('ch-add-msg', 'adding ' + itemLabel + '…');
+  try {
+    if (placement === 'replace' && src !== 'internal') {
+      await call('remove_plugin', Object.assign({}, target, {slot_index: slotNo}));
+      args.position = slotNo;
+    }
+    const r = await call(callName, args);
+    const errs = r && r.errors;
+    if (Array.isArray(errs) && errs.length) say('ch-add-msg', itemLabel + ' loaded with errors: ' + errs.slice(0, 2).join('; ').slice(0, 180));
+    else say('ch-add-msg', itemLabel + ' added');
+    await chainRead();
+  } catch (e) { say('ch-add-msg', 'add failed: ' + String(e.message || e).slice(0, 180)); }
+  finally { CH.busy = false; }
+}
+async function chainMove(from, to) {
+  if (CH.busy) return;
+  CH.busy = true;
+  try { await call('move_plugin', Object.assign(chainTargetArgs(), {from_index: from, to_index: to})); await chainRead(); say('ch-add-msg', 'slot moved'); }
+  catch (e) { say('ch-add-msg', 'move: ' + String(e.message || e).slice(0, 160)); }
+  finally { CH.busy = false; }
+}
+async function chainRemove(index, name) {
+  if (CH.busy) return;
+  if (!confirm(`Remove slot ${index} (${name}) from this chain?`)) return;
+  CH.busy = true;
+  try { await call('remove_plugin', Object.assign(chainTargetArgs(), {slot_index: index})); await chainRead(); say('ch-add-msg', 'slot removed'); }
+  catch (e) { say('ch-add-msg', 'remove: ' + String(e.message || e).slice(0, 160)); }
+  finally { CH.busy = false; }
+}
+async function chainEdit(index) {
+  const level = $('ch-level').value;
+  if (level !== 'master') {
+    const gi = +$('ch-group').value, si = +$('ch-sound').value;
+    try { await call('focus_group', {group_index: gi}); if (level === 'sound') await call('focus_sound', {group_index: gi, sound_index: si}); }
+    catch (e) { say('ch-add-msg', 'focus: ' + String(e.message || e).slice(0, 120)); return; }
+  }
+  $('y-level').value = level;
+  $('y-slot').value = String(index);
+  $('y-page').value = '0';
+  const tb = document.querySelector('nav button[data-tab="synth"]');
+  if (tb) tb.click();
+}
+
+/* ====================================================================
+   LOCAL LOOP LIBRARY (Co-Producer / Splice folders, suggestions)
+   ==================================================================== */
+const LP = {favorites: [], roots: [], files: [], sel: null, busy: false, sort: 'suggest',
+  ac: null, src: null, limit: 400, last: null, tempoSet: false};
+
+async function loopsOpen() {
+  if (!LP.roots.length) await loopsLoadRoots();
+  if (!LP.tempoSet) {
+    try {
+      const p = await call('get_project', {});
+      if (p && p.tempo) { $('lp-bpm').value = Number(p.tempo).toFixed(3); LP.tempoSet = true; }
+    } catch (e) {}
+  }
+  if (!LP.files.length && !LP.busy && LP.roots.some(r => r.on)) await loopsScan(false);
+  else renderLoopsList();
+}
+async function loopsLoadRoots() {
+  let fav = [];
+  if (window.maschine && window.maschine.getFavorites) { try { fav = await window.maschine.getFavorites(); } catch (e) {} }
+  if (!Array.isArray(fav)) fav = [];
+  LP.favorites = fav;
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem('ma-loop-roots') || '{}') || {}; } catch (e) {}
+  LP.roots = fav.filter(f => f && f.path).map(f => ({
+    name: f.name || 'folder', path: f.path,
+    on: saved[f.path] != null ? !!saved[f.path] : !['Home', 'Desktop', 'Downloads'].includes(f.name)
+  }));
+  renderLoopsRoots();
+}
+function saveLoopsRoots() {
+  try {
+    const m = {};
+    for (const r of LP.roots) m[r.path] = !!r.on;
+    localStorage.setItem('ma-loop-roots', JSON.stringify(m));
+  } catch (e) {}
+}
+function renderLoopsRoots() {
+  const el = $('lp-roots'); if (!el) return;
+  el.innerHTML = '';
+  if (!LP.roots.length) { el.innerHTML = '<div class="muted">no folders — add one above</div>'; return; }
+  for (const r of LP.roots) {
+    const d = document.createElement('div'); d.className = 'rootrow';
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !!r.on;
+    cb.onchange = () => { r.on = cb.checked; saveLoopsRoots(); };
+    const nm = document.createElement('span'); nm.textContent = r.name; nm.title = r.path;
+    const p = document.createElement('span'); p.className = 'path'; p.textContent = r.path;
+    d.append(cb, nm, p);
+    el.appendChild(d);
+  }
+}
+async function loopsAddFolder() {
+  if (!(window.maschine && window.maschine.pickDir)) { say('lp-msg', 'pick folder needs the desktop app'); return; }
+  const p = await window.maschine.pickDir();
+  if (!p) return;
+  const name = p.split(/[\\/]/).pop() || 'Loops';
+  const fav = [...(FAVS || [])];
+  if (!fav.some(f => f.path === p)) {
+    fav.push({name, path: p});
+    if (window.maschine && window.maschine.setFavorites) await window.maschine.setFavorites(fav);
+    FAVS = fav; renderFavs();
+  }
+  await loopsLoadRoots();
+  say('lp-msg', 'added ' + name + ' — hit Scan folders');
+}
+async function loopsScan(force) {
+  if (LP.busy) return;
+  if (!(window.maschine && window.maschine.scanLibrary)) { say('lp-msg', 'local scan needs the desktop app'); return; }
+  const roots = LP.roots.filter(r => r.on).map(r => r.path);
+  if (!roots.length) { say('lp-msg', 'choose at least one folder to scan'); return; }
+  LP.busy = true; $('lp-rescan').disabled = true;
+  say('lp-msg', 'scanning ' + roots.length + ' folder(s)…'); say('lp-count', 'scanning…');
+  try {
+    const r = await window.maschine.scanLibrary(roots, {maxFiles: 20000, force: !!force});
+    LP.files = r.files || []; LP.last = r;
+    say('lp-msg', `scanned ${r.dirs} folders` + (r.truncated ? ' · file cap hit' : '') + (r.errors && r.errors.length ? ' · ' + r.errors.length + ' errors' : ''));
+    renderLoopsList();
+  } catch (e) { say('lp-msg', 'scan failed: ' + String(e.message || e).slice(0, 200)); }
+  finally { LP.busy = false; $('lp-rescan').disabled = false; }
+}
+function loopsScore(f, bpm, kind, key) {
+  let s = 50;
+  if (bpm > 0) {
+    if (f.bpm) { const d = Math.abs(f.bpm - bpm) / bpm; s += Math.max(-45, 40 - d * 220); }
+    else s -= 8;
+  }
+  if (kind !== 'all') s += f.kind === kind ? 20 : -15;
+  if (key && key !== 'any') { if (String(f.key || '').toLowerCase() === key) s += 30; else if (f.key) s -= 5; }
+  if (f.source === 'co-producer' || f.source === 'splice') s += 3;
+  if (f.kind === 'loop') s += 2;
+  return s;
+}
+function loopsFiltered() {
+  const q = ($('lp-search').value || '').trim().toLowerCase();
+  const kind = $('lp-kind').value, src = $('lp-source').value;
+  const key = String($('lp-key').value || '').trim().toLowerCase();
+  const bpm = Number($('lp-bpm').value) || 0;
+  let out = LP.files.filter(f => {
+    const hay = (f.name + ' ' + f.rel + ' ' + f.folder + ' ' + (f.tags || []).join(' ')).toLowerCase();
+    if (q && !q.split(/\s+/).every(t => hay.includes(t))) return false;
+    if (kind !== 'all' && f.kind !== kind) return false;
+    if (src !== 'all' && f.source !== src) return false;
+    if (key && key !== 'any' && String(f.key || '').toLowerCase() !== key) return false;
+    return true;
+  });
+  if (LP.sort === 'suggest') out.sort((a, b) => loopsScore(b, bpm, kind, key) - loopsScore(a, bpm, kind, key) || a.name.localeCompare(b.name));
+  else out.sort((a, b) => a.name.localeCompare(b.name));
+  return out;
+}
+function loopsFmtDur(sec) {
+  if (sec == null) return '';
+  return sec >= 60 ? Math.floor(sec / 60) + ':' + String(Math.round(sec % 60)).padStart(2, '0') : sec.toFixed(1) + 's';
+}
+function renderLoopsList() {
+  const el = $('lp-list'); if (!el) return;
+  el.innerHTML = '';
+  const all = loopsFiltered();
+  const show = all.slice(0, LP.limit);
+  if (!LP.files.length) el.innerHTML = '<div class="rowitem muted">no files scanned yet — choose folders and hit Scan folders</div>';
+  else if (!all.length) el.innerHTML = '<div class="rowitem muted">no matches</div>';
+  for (const f of show) {
+    const d = document.createElement('div');
+    d.className = 'rowitem' + (LP.sel && LP.sel.path === f.path ? ' sel' : '');
+    const bits = [f.kind, f.bpm ? f.bpm + ' BPM' : null, f.key || null, loopsFmtDur(f.duration), f.source].filter(Boolean);
+    d.innerHTML = `<span class="ic">${svgIcon('music')}</span><span class="nm">${esc(f.name)}</span><span class="meta">${esc(bits.join(' · '))}</span>`;
+    d.title = f.path;
+    d.draggable = true;
+    d.ondragstart = e => { try { e.dataTransfer.setData('text/plain', f.path); e.dataTransfer.effectAllowed = 'copy'; } catch (err) {} };
+    d.onclick = () => { LP.sel = f; renderLoopsList(); };
+    d.ondblclick = () => { LP.sel = f; loopsPlay(f); };
+    el.appendChild(d);
+  }
+  if (all.length > show.length) {
+    const more = document.createElement('div'); more.className = 'rowitem muted';
+    more.textContent = `… ${all.length - show.length} more — narrow the search or filters`;
+    el.appendChild(more);
+  }
+  say('lp-count', `${all.length} / ${LP.files.length} files` + (LP.last && LP.last.truncated ? ' · scan cap hit' : ''));
+  for (const id of ['lp-audition', 'lp-tokit', 'lp-tounit']) { const b = $(id); if (b) b.disabled = !LP.sel; }
+  say('lp-sel-msg', LP.sel ? `${LP.sel.name} · ${LP.sel.folder}` : '');
+}
+async function loopsPlay(f) {
+  if (!(window.maschine && window.maschine.readAudio)) { say('lp-sel-msg', 'preview needs the desktop app'); return; }
+  try {
+    loopsStop();
+    say('lp-sel-msg', 'loading ' + f.name + '…');
+    const b64 = await window.maschine.readAudio(f.path);
+    const bin = atob(b64), u8 = new Uint8Array(bin.length);
+    for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
+    if (!LP.ac) LP.ac = new (window.AudioContext || window.webkitAudioContext)();
+    const buf = await LP.ac.decodeAudioData(u8.buffer);
+    const src = LP.ac.createBufferSource(); src.buffer = buf; src.connect(LP.ac.destination); src.start();
+    LP.src = src; say('lp-sel-msg', 'playing ' + f.name);
+  } catch (e) { say('lp-sel-msg', 'preview failed: ' + String(e.message || e).slice(0, 120)); }
+}
+function loopsStop() { if (LP.src) { try { LP.src.stop(); } catch (e) {} LP.src = null; } }
+async function loopsToKit() {
+  if (!LP.sel) return;
+  let i = KIT.sel;
+  if (KIT.pads[i].buffer) { const free = KIT.pads.findIndex(p => !p.buffer); i = free >= 0 ? free : i; }
+  KIT.sel = i;
+  await kitAssignPath(i, LP.sel.path);
+  say('lp-sel-msg', 'assigned to Kit pad ' + (i + 1));
+}
+async function loopsToUnit() {
+  const f = LP.sel; if (!f) return;
+  if (!confirm(`Load ${f.name} into the focused sound on the unit?\n\nIt uploads to User Content/Maschine Assistant Drops and replaces the focused sound's sample. The open project is saved first if it has a file.`)) return;
+  say('lp-sel-msg', 'uploading…');
+  try { const remote = await loadLocalIntoFocusedSound(f.path, f.name); say('lp-sel-msg', 'loaded ' + remote.split('/').pop()); }
+  catch (e) { say('lp-sel-msg', 'load failed: ' + String(e.message || e).slice(0, 180)); }
+}
+
+/* ====================================================================
+   LIBRARY (products, Custom VSTs, groups, content paths, previews)
+   ==================================================================== */
+const LIB = {loaded: false, busy: false, groups: [], selGroup: null, products: [], store: null,
+  tasks: [], tasksActive: false, taskTimer: null, vstsOn: null, vsts: [], vstFailed: [], vstDir: '', paths: null};
+
+async function libOpen() {
+  if (!LIB.loaded) await libRefreshAll();
+  else libLoadTasks().catch(() => {});
+}
+async function libRefreshAll() {
+  if (LIB.busy) return;
+  LIB.busy = true; say('lib-msg', 'refreshing…');
+  const errors = [];
+  const steps = [
+    async () => { await libLoadGroups(); },
+    async () => { await libLoadProducts(false); },
+    async () => { await libLoadTasks(); },
+    async () => { await libLoadVsts(); },
+    async () => { await libLoadPaths(); },
+    async () => { await libLocation(); },
+  ];
+  for (const fn of steps) { try { await fn(); } catch (e) { errors.push(String(e.message || e).slice(0, 100)); } }
+  LIB.busy = false; LIB.loaded = true;
+  say('lib-msg', errors.length ? 'some reads failed: ' + errors[0] : 'refreshed');
+}
+async function libLoadGroups() {
+  const r = await call('list_groups', {});
+  LIB.groups = r.groups || [];
+  if (LIB.selGroup == null || !LIB.groups.some(g => g.index === LIB.selGroup)) {
+    const f = LIB.groups.find(g => g.focused) || LIB.groups[0];
+    LIB.selGroup = f ? f.index : null;
+  }
+  libRenderGroups();
+}
+function libRenderGroups() {
+  const el = $('lib-groups'); if (!el) return;
+  el.innerHTML = '';
+  if (!LIB.groups.length) el.innerHTML = '<div class="rowitem muted">no groups</div>';
+  for (const g of LIB.groups) {
+    const d = document.createElement('div'); d.className = 'librow';
+    const rb = document.createElement('input'); rb.type = 'radio'; rb.name = 'lib-gsel'; rb.checked = g.index === LIB.selGroup;
+    rb.onchange = () => { LIB.selGroup = g.index; libRenderGroups(); };
+    const nm = document.createElement('span'); nm.className = 'nm';
+    nm.textContent = `${g.index} · ${g.name || ('Group ' + (g.index + 1))}${g.focused ? ' · focused' : ''}`;
+    const col = document.createElement('select'); col.title = 'colour index';
+    for (let c = 0; c < 16; c++) { const o = document.createElement('option'); o.value = c; o.textContent = 'c' + c; col.appendChild(o); }
+    col.value = String(g.color != null ? g.color : 0);
+    col.onchange = async () => {
+      try { await call('set_group_color', {group_index: g.index, color: +col.value}); say('lib-groups-msg', 'colour set'); await libLoadGroups(); }
+      catch (e) { say('lib-groups-msg', 'colour: ' + String(e.message || e).slice(0, 100)); }
+    };
+    const copy = document.createElement('button'); copy.textContent = 'Copy';
+    copy.onclick = async () => { try { await call('copy_groups', {group_indices: [g.index]}); say('lib-groups-msg', 'copied group ' + g.index); } catch (e) { say('lib-groups-msg', 'copy: ' + String(e.message || e).slice(0, 100)); } };
+    const cut = document.createElement('button'); cut.textContent = 'Cut';
+    cut.onclick = async () => {
+      if (!confirm('Cut group ' + g.index + ' to the Maschine group clipboard? It is removed from the project.')) return;
+      try { await call('cut_groups', {group_indices: [g.index]}); say('lib-groups-msg', 'cut group ' + g.index); await libLoadGroups(); }
+      catch (e) { say('lib-groups-msg', 'cut: ' + String(e.message || e).slice(0, 100)); }
+    };
+    d.append(rb, nm, col, copy, cut);
+    el.appendChild(d);
+  }
+}
+async function libPasteGroup() {
+  if (LIB.selGroup == null) { say('lib-groups-msg', 'select a group'); return; }
+  if (!confirm(`Paste the group clipboard onto group ${LIB.selGroup}? This replaces it.`)) return;
+  try { await call('paste_groups', {group_index: LIB.selGroup, with_patterns: $('lib-paste-patterns').checked}); say('lib-groups-msg', 'pasted onto group ' + LIB.selGroup); await libLoadGroups(); }
+  catch (e) { say('lib-groups-msg', 'paste: ' + String(e.message || e).slice(0, 120)); }
+}
+async function libDeleteGroup() {
+  if (LIB.selGroup == null) return;
+  if (!confirm(`Delete group ${LIB.selGroup}? Groups after it move up one index.`)) return;
+  try { await call('delete_group', {group_index: LIB.selGroup}); say('lib-groups-msg', 'deleted group ' + LIB.selGroup); LIB.selGroup = null; await libLoadGroups(); }
+  catch (e) { say('lib-groups-msg', 'delete: ' + String(e.message || e).slice(0, 120)); }
+}
+async function libImportGroup() {
+  const path = ($('lib-import-path').value || '').trim();
+  if (!/^\/.*\.mxgrp$/i.test(path)) { say('lib-groups-msg', 'path must be an absolute .mxgrp on the unit'); return; }
+  const append = $('lib-import-append').checked;
+  const gi = append ? LIB.groups.length : (LIB.selGroup != null ? LIB.selGroup : 0);
+  if (!confirm(`Import ${path} into group ${gi}${append ? ' (append)' : ' (replace)'}?`)) return;
+  try {
+    const r = await call('import_group', {path, group_index: gi});
+    say('lib-groups-msg', 'imported' + (r && r.errors && r.errors.length ? ' with errors: ' + String(r.errors[0]).slice(0, 80) : ''));
+    await libLoadGroups();
+  } catch (e) { say('lib-groups-msg', 'import: ' + String(e.message || e).slice(0, 140)); }
+}
+async function libSaveSound() {
+  const path = ($('lib-save-sound-path').value || '').trim();
+  if (!/^\/.*\.mxsnd$/i.test(path)) { say('lib-groups-msg', 'path must be an absolute .mxsnd on the unit'); return; }
+  if (LIB.selGroup == null) return;
+  const si = Math.max(0, Math.round(Number($('lib-save-sound-idx').value) || 0));
+  try { await call('save_sound', {group_index: LIB.selGroup, sound_index: si, path}); say('lib-groups-msg', 'saved sound ' + si + ' → ' + path.split('/').pop()); }
+  catch (e) { say('lib-groups-msg', 'save sound: ' + String(e.message || e).slice(0, 140)); }
+}
+async function libLoadProducts(store) {
+  const state = $('lib-prod-state');
+  if (state) state.textContent = store ? 'checking NI store (up to 10 s; Maschine pauses while it waits)…' : 'reading installed products…';
+  if (store) say('lib-msg', 'checking NI store…');
+  const r = await call('list_products', store ? {installed_only: false, wait_seconds: 10} : {installed_only: true, wait_seconds: 0});
+  LIB.products = r.products || [];
+  LIB.store = r.store || null;
+  if (state) {
+    const st = LIB.store ? `store: ${LIB.store.state || '?'}${LIB.store.message ? ' — ' + LIB.store.message : ''}${LIB.store.age_seconds != null ? ' (age ' + LIB.store.age_seconds + 's)' : ''}` : 'store: —';
+    state.textContent = `${LIB.products.length} product${LIB.products.length === 1 ? '' : 's'} · ${st}`;
+  }
+  libRenderProducts();
+}
+function libRenderProducts() {
+  const el = $('lib-products'); if (!el) return;
+  el.innerHTML = '';
+  if (!LIB.products.length) { el.innerHTML = '<div class="rowitem muted">no products</div>'; return; }
+  for (const p of LIB.products) {
+    const d = document.createElement('div'); d.className = 'librow';
+    const bits = [];
+    bits.push(p.installed ? 'installed ' + (p.installed_version || '?') : 'not installed');
+    if ((p.updatable || !p.installed) && p.available_version && p.available_version !== p.installed_version) bits.push('available ' + p.available_version);
+    if (p.category) bits.push(p.category);
+    if (p.size) bits.push(fmtBytes(p.size));
+    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = p.title || '?';
+    nm.title = (p.upid || '') + (p.content_path ? ' · ' + p.content_path : '');
+    const meta = document.createElement('span'); meta.className = 'meta'; meta.textContent = bits.join(' · ');
+    d.append(nm, meta);
+    if (p.updatable) {
+      const b = document.createElement('button'); b.textContent = 'Update'; b.onclick = () => libProductAction(p, 'update'); d.appendChild(b);
+    } else if (!p.installed) {
+      const b = document.createElement('button'); b.textContent = 'Install'; b.onclick = () => libProductAction(p, 'install'); d.appendChild(b);
+    } else if (p.uninstallable) {
+      const b = document.createElement('button'); b.textContent = 'Uninstall'; b.onclick = () => libProductAction(p, 'uninstall'); d.appendChild(b);
+    }
+    el.appendChild(d);
+  }
+}
+async function libProductAction(p, op) {
+  if (!p || !p.upid) return;
+  if (!confirm(`${op} ${p.title}?` + (p.size ? `\n\n${fmtBytes(p.size)}` : '') + '\n\nThis runs on the Maschine+; the Library page on the unit shows the same task.')) return;
+  try {
+    const r = op === 'uninstall'
+      ? await call('uninstall_product', {upid: p.upid, wait_seconds: 10})
+      : await call('install_product', {upid: p.upid, wait_seconds: 10});
+    say('lib-msg', `${op} ${p.title}: ${r && r.started === false ? 'already running' : 'started'}` + (r && r.task ? ' · ' + (r.task.phase || '') : ''));
+    await libLoadTasks();
+  } catch (e) { say('lib-msg', `${op} failed: ` + String(e.message || e).slice(0, 180)); }
+}
+async function libLoadTasks() {
+  try {
+    const r = await call('get_product_tasks', {});
+    LIB.tasks = r.tasks || []; LIB.tasksActive = !!(r.installing || r.uninstalling);
+    libRenderTasks();
+    if (LIB.taskTimer) { clearTimeout(LIB.taskTimer); LIB.taskTimer = null; }
+    if (LIB.tasksActive) {
+      LIB.taskTimer = setTimeout(() => {
+        if (document.getElementById('library').classList.contains('active')) libLoadTasks();
+        else LIB.taskTimer = null;
+      }, 2000);
+    }
+  } catch (e) { say('lib-msg', 'tasks: ' + String(e.message || e).slice(0, 120)); }
+}
+function libRenderTasks() {
+  const el = $('lib-tasks'); if (!el) return;
+  if (!LIB.tasks.length) { el.textContent = 'No product tasks since the MCP server started.'; return; }
+  el.textContent = LIB.tasks.map(t => {
+    const bits = [t.title || t.upid || '?', t.operation || '', t.phase || ''];
+    if (t.progress != null) bits.push(Math.round(t.progress * 100) + '%');
+    if (t.error) bits.push('error: ' + t.error);
+    if (t.finished) bits.push('done');
+    return bits.filter(Boolean).join(' · ');
+  }).join('\n');
+}
+async function libLoadVsts() {
+  const msg = $('lib-vst-msg'), el = $('lib-vsts');
+  try {
+    const r = await call('list_custom_vsts', {});
+    LIB.vstsOn = true; LIB.vsts = r.plugins || []; LIB.vstFailed = r.failed || []; LIB.vstDir = r.directory || '';
+    if ($('lib-vst-toggle')) $('lib-vst-toggle').textContent = 'Disable';
+    if (msg) msg.textContent = `${LIB.vsts.length} plug-in${LIB.vsts.length === 1 ? '' : 's'} from ${LIB.vstDir}` + (LIB.vstFailed.length ? ` · ${LIB.vstFailed.length} failed` : '');
+    libRenderVsts();
+  } catch (e) {
+    LIB.vstsOn = false; LIB.vsts = []; LIB.vstFailed = [];
+    if ($('lib-vst-toggle')) $('lib-vst-toggle').textContent = 'Enable';
+    if (msg) msg.textContent = 'Custom VSTs off or unavailable: ' + String(e.message || e).slice(0, 140);
+    if (el) el.innerHTML = '<div class="rowitem muted">Custom VSTs not readable</div>';
+  }
+}
+function libRenderVsts() {
+  const el = $('lib-vsts'); if (!el) return;
+  el.innerHTML = '';
+  if (!LIB.vsts.length) { el.innerHTML = '<div class="rowitem muted">no Custom VSTs found on the SD card</div>'; return; }
+  for (const p of LIB.vsts) {
+    const d = document.createElement('div'); d.className = 'librow';
+    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = `${p.name} — ${p.vendor || '?'}`;
+    const meta = document.createElement('span'); meta.className = 'meta'; meta.textContent = [p.kind, p.format, p.version].filter(Boolean).join(' · ');
+    d.append(nm, meta);
+    el.appendChild(d);
+  }
+  for (const f of LIB.vstFailed) {
+    const d = document.createElement('div'); d.className = 'librow';
+    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = 'failed: ' + (f.file || f.path || f.name || JSON.stringify(f));
+    const meta = document.createElement('span'); meta.className = 'meta'; meta.textContent = f.error || '';
+    d.append(nm, meta); el.appendChild(d);
+  }
+}
+async function libVstToggle() {
+  const target = !LIB.vstsOn;
+  if (!target && !confirm('Disable Custom VSTs? Plug-ins leave the list now; instances in the open project keep running until it is reloaded.')) return;
+  try { await call('set_custom_vsts', {enabled: target}); say('lib-msg', 'Custom VSTs ' + (target ? 'enabled' : 'disabled')); await libLoadVsts(); }
+  catch (e) { say('lib-msg', 'custom VSTs: ' + String(e.message || e).slice(0, 160)); }
+}
+async function libVstScan() {
+  if (!confirm('Rescan Custom VSTs on the SD card? Each plug-in is loaded once; this can take a while.')) return;
+  say('lib-msg', 'scanning custom VSTs…');
+  try { await call('rescan_custom_vsts', {}); await libLoadVsts(); say('lib-msg', 'custom VST scan complete'); }
+  catch (e) { say('lib-msg', 'custom VST scan: ' + String(e.message || e).slice(0, 160)); }
+}
+async function libLoadPaths() {
+  const r = await call('get_content_paths', {});
+  LIB.paths = r;
+  const el = $('lib-paths'); if (!el) return;
+  el.innerHTML = '';
+  const rows = [];
+  for (const x of (r.factory || [])) rows.push({kind: 'factory', alias: x.alias, path: x.path});
+  for (const x of (r.user || [])) rows.push({kind: 'user', alias: x.alias, path: x.path});
+  if (r.scanning) say('lib-msg', 'library scan running…');
+  for (const x of rows) {
+    const d = document.createElement('div'); d.className = 'librow';
+    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = `${x.kind}: ${x.alias || ''}`;
+    nm.title = x.path || '';
+    const meta = document.createElement('span'); meta.className = 'meta'; meta.textContent = x.path || '';
+    const b = document.createElement('button'); b.textContent = 'Rescan';
+    b.onclick = async () => {
+      try { await call('rescan_library', {path: x.path}); say('lib-msg', 'rescan started: ' + (x.alias || x.path)); }
+      catch (e) { say('lib-msg', 'rescan: ' + String(e.message || e).slice(0, 120)); }
+    };
+    d.append(nm, meta, b);
+    el.appendChild(d);
+  }
+  if (!rows.length) el.innerHTML = '<div class="rowitem muted">no content paths</div>';
+}
+async function libRescanContent() {
+  try { await call('rescan_library', {}); say('lib-msg', 'library rescan started'); await libLoadPaths(); }
+  catch (e) { say('lib-msg', 'rescan: ' + String(e.message || e).slice(0, 160)); }
+}
+async function libLocation() {
+  try {
+    const r = await call('get_location_issues', {});
+    const n = (r.groups || []).length;
+    say('lib-loc', r.has_location_issues ? `${n} group${n === 1 ? '' : 's'} with missing files` : 'locations ok');
+  } catch (e) { say('lib-loc', 'location check failed'); }
+}
+async function libPreview() {
+  const idx = Math.max(0, Math.round(Number($('lib-prev-idx').value) || 0));
+  try {
+    say('lib-prev-out', 'reading previews for index ' + idx + '…');
+    const r = await call('get_browser_item_previews', {index: idx});
+    say('lib-prev-out', JSON.stringify(r, null, 1));
+  } catch (e) { say('lib-prev-out', 'preview error: ' + String(e.message || e).slice(0, 180)); }
+}
+
+/* ====================================================================
+   SYSTEM (audio settings + performance recorder)
+   ==================================================================== */
+const SYS = {settings: null, perf: null, busy: false};
+
+async function sysLoad() {
+  try {
+    const settings = await call('get_system_settings', {});
+    const perf = await call('get_performance', {});
+    SYS.settings = settings; SYS.perf = perf;
+    sysRender();
+  } catch (e) { say('sys-msg', 'system: ' + String(e.message || e).slice(0, 160)); }
+}
+function sysRender() {
+  const s = SYS.settings || {}, perf = SYS.perf || {};
+  const a = s.audio || {};
+  let t = '';
+  t += `driver: ${a.driver || '—'} · device: ${a.device || '—'} · running: ${a.device_running ? 'yes' : 'no'}\n`;
+  t += `sample rate: ${a.sample_rate || '—'} Hz · buffer: ${a.buffer_size != null ? a.buffer_size : '—'}${a.buffer_size_settable ? '' : ' (fixed)'} · overloads: ${a.overload_count != null ? a.overload_count : '—'}\n`;
+  t += `standalone: ${s.standalone ? 'yes' : 'no'} · controller: ${s.controller_connected ? 'connected' : 'no'} · output mirror: ${s.output_mirroring ? 'on' : 'off'}\n`;
+  t += `Ableton Link: ${s.link_enabled ? 'on' : 'off'}${s.link_active ? ' (active)' : ''} · airplane: ${s.airplane_mode ? 'on' : 'off'} · tempo ${s.tempo_min || '?'}–${s.tempo_max || '?'}\n`;
+  say('sys-info', t);
+  say('sys-engine', perf.audio_engine_active === false ? 'engine off' : 'engine on');
+  const rate = $('sys-rate');
+  if (rate) {
+    const rates = a.sample_rates || [];
+    rate.innerHTML = rates.map(r => `<option value="${r}">${r} Hz</option>`).join('');
+    if (a.sample_rate) rate.value = String(a.sample_rate);
+  }
+  if ($('sys-buffer')) { $('sys-buffer').value = a.buffer_size != null ? a.buffer_size : ''; $('sys-buffer').disabled = !a.buffer_size_settable; }
+  if ($('sys-buffer-note')) $('sys-buffer-note').textContent = a.buffer_size_settable ? '' : 'fixed on this device';
+  if ($('sys-link')) $('sys-link').checked = !!s.link_enabled;
+  if ($('sys-mirror')) $('sys-mirror').checked = !!s.output_mirroring;
+  if ($('sys-airplane')) $('sys-airplane').checked = !!s.airplane_mode;
+  const midi = $('sys-midi');
+  if (midi) {
+    midi.innerHTML = '';
+    const add = (kind, x) => {
+      const d = document.createElement('div'); d.className = 'librow';
+      d.innerHTML = `<span class="nm">${esc(kind)} · ${esc(x.name || '?')}</span><span class="meta">${x.enabled ? 'enabled' : 'off'}</span>`;
+      midi.appendChild(d);
+    };
+    for (const x of (s.midi_inputs || [])) add('in', x);
+    for (const x of (s.midi_outputs || [])) add('out', x);
+    if (!(s.midi_inputs || []).length && !(s.midi_outputs || []).length) midi.innerHTML = '<div class="rowitem muted">no MIDI devices</div>';
+  }
+  let p = '';
+  p += `CPU: ${perf.cpu_load_percent != null ? Number(perf.cpu_load_percent).toFixed(1) + '%' : '—'} · overloads: ${perf.audio_overload_count != null ? perf.audio_overload_count : '—'}\n`;
+  p += `threads: ${perf.processing_threads != null ? perf.processing_threads : '—'} · engine: ${perf.audio_engine_active === false ? 'off' : 'on'}\n`;
+  p += `recorder: ${perf.recording ? 'running' : 'stopped'} · audio load recording: ${perf.records_audio_load ? 'yes' : 'no'}\n`;
+  say('sys-perf', p);
+  if ($('sys-threads')) $('sys-threads').value = perf.processing_threads != null ? perf.processing_threads : '';
+  say('sys-perf-updated', new Date().toLocaleTimeString());
+}
+async function sysApply() {
+  const s = SYS.settings || {}, a = s.audio || {};
+  const patch = {};
+  const rate = +$('sys-rate').value;
+  if (rate && rate !== a.sample_rate) patch.sample_rate = rate;
+  if (a.buffer_size_settable && $('sys-buffer').value !== '' && +$('sys-buffer').value !== a.buffer_size) patch.buffer_size = Math.max(16, Math.round(+$('sys-buffer').value));
+  if ($('sys-link').checked !== !!s.link_enabled) patch.link_enabled = $('sys-link').checked;
+  if ($('sys-mirror').checked !== !!s.output_mirroring) patch.output_mirroring = $('sys-mirror').checked;
+  if ($('sys-airplane').checked !== !!s.airplane_mode) {
+    if ($('sys-airplane').checked && !confirm('Turn on airplane mode? Wi-Fi will disconnect; keep USB plugged in to keep control.')) { $('sys-airplane').checked = !!s.airplane_mode; return; }
+    patch.airplane_mode = $('sys-airplane').checked;
+  }
+  if (!Object.keys(patch).length) { say('sys-msg', 'no changes'); return; }
+  try {
+    say('sys-msg', 'applying…');
+    const r = await call('set_system_settings', patch);
+    SYS.settings = r; sysRender(); say('sys-msg', 'audio settings applied');
+  } catch (e) { say('sys-msg', 'apply: ' + String(e.message || e).slice(0, 160)); }
+}
+async function sysSetThreads() {
+  const n = Math.max(1, Math.round(Number($('sys-threads').value) || 0));
+  if (!n) { say('sys-rec-msg', 'threads must be at least 1'); return; }
+  if (!confirm(`Set audio processing threads to ${n}? Maschine starts with one per core.`)) return;
+  try {
+    const r = await call('set_performance', {processing_threads: n});
+    SYS.perf = r; sysRender(); say('sys-rec-msg', 'threads set to ' + n);
+  } catch (e) { say('sys-rec-msg', 'threads: ' + String(e.message || e).slice(0, 140)); }
+}
+async function sysRec(on) {
+  try {
+    const r = await call('set_performance', {recording: on});
+    SYS.perf = r; sysRender(); say('sys-rec-msg', on ? 'recorder started' : 'recorder stopped');
+  } catch (e) { say('sys-rec-msg', 'recorder: ' + String(e.message || e).slice(0, 140)); }
+}
+async function sysSaveCsv() {
+  if (!(window.maschine && window.maschine.profilePerf)) { say('sys-rec-msg', 'CSV save needs the desktop app'); return; }
+  if (!confirm('Stop the performance recorder, write the CSVs on the unit and copy them to Documents/Maschine Assistant/Profiles?')) return;
+  say('sys-rec-msg', 'stopping recorder and copying CSVs…');
+  try {
+    let projectName = 'Project';
+    try { const p = await call('get_project', {}); if (p && p.name) projectName = p.name; } catch (e) {}
+    const r = await window.maschine.profilePerf({projectName});
+    say('sys-prof-out', `Folder: ${r.folder}\n` + (r.files || []).map(f => `${f.name} — ${fmtBytes(f.bytes)}`).join('\n'));
+    say('sys-rec-msg', 'saved ' + (r.files || []).length + ' CSV files');
+    try { SYS.perf = await call('get_performance', {}); sysRender(); } catch (e) {}
+  } catch (e) { say('sys-rec-msg', 'save CSVs: ' + String(e.message || e).slice(0, 200)); }
+}
+
+function bindNewPanels() {
+  // Project file actions
+  if ($('p-save')) $('p-save').onclick = projFileSaveNow;
+  if ($('p-new')) $('p-new').onclick = projFileNew;
+  if ($('p-save-as')) $('p-save-as').onclick = () => projFileSaveAs(false);
+  if ($('p-save-samples')) $('p-save-samples').onclick = () => projFileSaveAs(true);
+
+  // Chain
+  if ($('ch-read')) $('ch-read').onclick = chainRead;
+  if ($('ch-level')) $('ch-level').onchange = async () => {
+    const level = $('ch-level').value;
+    if ($('ch-sound')) $('ch-sound').disabled = level !== 'sound';
+    if ($('ch-group')) $('ch-group').disabled = level === 'master';
+    if (level === 'sound' && CH.group != null) await chainLoadSounds(CH.group, true).catch(() => {});
+    await chainRead();
+  };
+  if ($('ch-group')) $('ch-group').onchange = async () => {
+    CH.group = +$('ch-group').value;
+    if ($('ch-level').value === 'sound') await chainLoadSounds(CH.group, true).catch(() => {});
+    await chainRead();
+  };
+  if ($('ch-sound')) $('ch-sound').onchange = () => { CH.sound = +$('ch-sound').value; chainRead(); };
+  if ($('ch-source')) $('ch-source').onchange = chainSourceChange;
+  if ($('ch-add')) $('ch-add').onclick = chainAdd;
+
+  // Loops
+  if ($('lp-rescan')) $('lp-rescan').onclick = () => loopsScan(true);
+  if ($('lp-add-folder')) $('lp-add-folder').onclick = loopsAddFolder;
+  if ($('lp-search')) $('lp-search').oninput = renderLoopsList;
+  if ($('lp-kind')) $('lp-kind').onchange = renderLoopsList;
+  if ($('lp-source')) $('lp-source').onchange = renderLoopsList;
+  if ($('lp-key')) $('lp-key').oninput = renderLoopsList;
+  if ($('lp-bpm')) $('lp-bpm').oninput = renderLoopsList;
+  if ($('lp-suggest')) $('lp-suggest').onclick = () => { LP.sort = 'suggest'; renderLoopsList(); say('lp-msg', 'ranked by BPM/key/type heuristic'); };
+  if ($('lp-audition')) $('lp-audition').onclick = () => { if (LP.sel) loopsPlay(LP.sel); };
+  if ($('lp-stop')) $('lp-stop').onclick = loopsStop;
+  if ($('lp-tokit')) $('lp-tokit').onclick = loopsToKit;
+  if ($('lp-tounit')) $('lp-tounit').onclick = loopsToUnit;
+
+  // Library
+  if ($('lib-refresh')) $('lib-refresh').onclick = libRefreshAll;
+  if ($('lib-prod-installed')) $('lib-prod-installed').onclick = () => libLoadProducts(false).catch(e => say('lib-msg', 'products: ' + String(e.message).slice(0, 140)));
+  if ($('lib-prod-store')) $('lib-prod-store').onclick = () => libLoadProducts(true).catch(e => say('lib-msg', 'store: ' + String(e.message).slice(0, 140)));
+  if ($('lib-prod-tasks')) $('lib-prod-tasks').onclick = () => libLoadTasks();
+  if ($('lib-vst-toggle')) $('lib-vst-toggle').onclick = libVstToggle;
+  if ($('lib-vst-scan')) $('lib-vst-scan').onclick = libVstScan;
+  if ($('lib-paste')) $('lib-paste').onclick = libPasteGroup;
+  if ($('lib-group-delete')) $('lib-group-delete').onclick = libDeleteGroup;
+  if ($('lib-import-go')) $('lib-import-go').onclick = libImportGroup;
+  if ($('lib-save-sound-go')) $('lib-save-sound-go').onclick = libSaveSound;
+  if ($('lib-rescan-content')) $('lib-rescan-content').onclick = libRescanContent;
+  if ($('lib-prev-go')) $('lib-prev-go').onclick = libPreview;
+
+  // System
+  if ($('sys-read')) $('sys-read').onclick = sysLoad;
+  if ($('sys-apply')) $('sys-apply').onclick = sysApply;
+  if ($('sys-threads-go')) $('sys-threads-go').onclick = sysSetThreads;
+  if ($('sys-rec-start')) $('sys-rec-start').onclick = () => sysRec(true);
+  if ($('sys-rec-stop')) $('sys-rec-stop').onclick = () => sysRec(false);
+  if ($('sys-csv')) $('sys-csv').onclick = sysSaveCsv;
+
+  kitDropBind();
+  seDropBind();
+}
+
 /* ---------- boot ---------- */
-loadStemModes(); injectIcons(); health(); telemetryStart(); loadRollGroups(); loadTools(); initScaleUI(); initMIDI(); kitBind(); sampleBind(); renderKit(); kitSettings(); refreshKitLibrary(); setTimeout(layoutKitStage, 60); loadFavorites(); listLocal(''); mProducts(); arrBind();
+loadStemModes(); injectIcons(); health(); telemetryStart(); loadRollGroups(); loadTools(); initScaleUI(); initMIDI(); kitBind(); sampleBind(); renderKit(); kitSettings(); refreshKitLibrary(); setTimeout(layoutKitStage, 60); loadFavorites(); listLocal(''); mProducts(); arrBind(); bindNewPanels();
 $('midi-reload').onclick = initMIDI;
 setTimeout(resizeCanvases, 50);
 const tabParam = new URLSearchParams(location.search).get('tab');

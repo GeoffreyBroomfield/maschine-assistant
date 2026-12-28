@@ -216,6 +216,52 @@ Attack 5 ms, Hold 150 ms, Decay 200 ms, `MA App Parity.mxgrp` saved.
   `mv -f` to the final name, best-effort `chown`. A failed upload leaves the previous file
   intact; a successful test left no `.part-*` file.
 
+## Chain, library, products and previews (measured 2026-12-28)
+
+- `get_chain {level}` → `{level, slots:[{index, name, plugin, slot_id}], group_index/group_id?,
+  sound_index/sound_id?}`. Sound level shows slot 0 `Sampler`; a group can carry several
+  internal effects; master had EQ + Transient Master on the test unit. `list_internal_modules` →
+  `{instruments:[...10], effects:[...25]}`. `list_available_plugins {kind}` →
+  `{kind, plugins:[{name, vendor, format}]}` (duplicates across VST/VST3 stay separate);
+  Custom VSTs on the SD card appear here too (`Tap` was listed as an effect).
+- `create_module {name, level, ...}` and `add_plugin {name, kind, vendor?, format?, level, ...}`
+  take `position` to insert and `slot_index` is `create_module`-only for replace. `add_plugin`
+  is append-or-insert; replacing a plug-in is remove (`remove_plugin`) then add at the same
+  position. `move_plugin {from_index, to_index}` reorders. `list_custom_vsts` →
+  `{directory, plugins:[{kind, name, vendor, version, format}], failed}`; `rescan_custom_vsts`
+  loads every plug-in once. `set_custom_vsts {enabled}` switches the feature.
+- `list_clips` returns `{clips:[{index, position_ticks, length_ticks, event_count, focused}],
+  focused_clip_index, song_layer, ticks_per_beat}`. `create_clip` at 9 bars (30720 ticks) created
+  one bar (3840 ticks); `set_clip` changed pos to 34560 and len to 7680; `edit_clip duplicate`
+  put the copy at 42240. Deleting the clips left `song_layer` state restorable through
+  `set_arranger`. Clip contents remain unit-only.
+- **Pattern focus trap:** `get_events` / `get_notes` read only the focused pattern. Creating a
+  temporary pattern in group 1 and deleting it left Scene 1 pointing at the next pattern (index
+  1) instead of the original — `set_scene` restored the mapping. Any test that creates a pattern
+  in a scene should snapshot and restore the scene's `patterns` list. The app's **Focus
+  pattern** button warns and focuses explicitly.
+- `get_notes` / `get_events` notes use `position_ticks` / `length_ticks` (not `position` /
+  `length`); the app map was corrected.
+- `list_products {installed_only:true, wait_seconds:0}` → `{count, products, store}` with
+  `store` an object like `{state:'ready'|'fetching'|..., age_seconds}`. `wait_seconds` blocks
+  Maschine while waiting; use 0 for installed-only and a short wait (10 s max in the UI) when
+  checking the store. `get_product_tasks` → `{available, installing, uninstalling, tasks}`.
+- `get_browser_item_previews {index}` → `{index, name, preview, product, library, generated}`,
+  each path `{path, exists}` or `null`; on the unit's selected User Content sample neither
+  preview nor generated existed. `get_content_paths` → `{factory, user, scanning}`.
+  `get_location_issues` → `{has_location_issues, groups}`.
+- `store_performance_data {directory, overwrite}` writes the five CSVs into an existing
+  directory on the unit. On the non-beta test unit `audio_load.csv`, `gui_fps.csv` and
+  `gui_paint.csv` were 0 bytes; `cpu_util.csv` and `ram_mb.csv` had data. `set_performance
+  {recording}` controls the recorder; `get_performance` reports `records_audio_load:false`.
+- `export_midi {path, group_index, level:'group'|'sound', sound_index?, overwrite}` writes the
+  focused pattern of the group/sound; measured files were 517 B (group) and 217 B (sound) for
+  group 1 pattern 0. It focuses the group/sound but not the pattern.
+- The schema exposes `save_sound {path, group_index, sound_index}`, `import_group {path,
+  group_index, with_routing?}` (same absolute-unit-path convention as `save_group`),
+  `new_project {discard_changes}` and `save_project_with_samples {path, overwrite,
+  delete_unused}`; those four were not exercised in the 2026-12-28 pass.
+
 ## Modulation, parameter snapshots and performance (measured 2026-12-26)
 
 - `get_parameters` pages can have **sparse indices**. Page 0 of the test Sampler returned
