@@ -28,10 +28,12 @@ Maschine+ MCP  http://192.168.99.1:3019/mcp        Maschine+ USB MIDI "MASCHINE 
 ## Connection logic (main.js)
 
 ```
-MCP_USB  = http://192.168.99.1:3019/mcp      (default)
-MCP_WIFI = http://maschine-plus.local:3019/mcp (fallback)
-MCP_PINNED = --mcp=<url> or MASCHINE_MCP
-MCP_MANUAL = true after mcp:setUrl (header selector)
+MCP_USB      = win32 ? http://192.168.199.1:3019/mcp (RNDIS) : http://192.168.99.1:3019/mcp (ECM)
+MCP_USB_ALT  = the other USB gadget address
+MCP_WIFI     = http://maschine-plus.local:3019/mcp (fallback)
+MCP_WIFI_IP  = http://192.168.2.176:3019/mcp (last-known Wi-Fi address, after .local)
+MCP_PINNED   = --mcp=<url> or MASCHINE_MCP
+MCP_MANUAL   = true after mcp:setUrl (header selector)
 ```
 
 - `post(payload)` sends JSON-RPC, captures `Mcp-Session-Id` on every response, parses JSON or

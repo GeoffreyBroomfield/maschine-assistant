@@ -39,12 +39,14 @@ meter from `get_performance` / `get_master_routing`.
 
 ## Connection
 
-- **USB is preferred.** The unit exposes a network gadget on `192.168.99.1` (`usb1`); the app
-  defaults to `http://192.168.99.1:3019/mcp`. Measured ~340 Mbit/s, ~0.8 ms ping, 0.06 ms jitter.
+- **USB is preferred.** The unit exposes two network gadgets: macOS sees ECM on
+  `192.168.99.1` (`usb1`); Windows sees RNDIS on `192.168.199.1` (`Ethernet 2`). The app
+  defaults to the platform's USB address and probes **both USB endpoints before Wi-Fi**.
+  Measured ~340 Mbit/s, ~0.8 ms ping, 0.06 ms jitter.
 - **Wi-Fi fallback:** `http://maschine-plus.local:3019/mcp`. The unit's radio is 2.4 GHz
   802.11n (150 Mbit/s PHY); measured 29–51 Mbit/s and 9–16 ms ping. The app falls back
-  automatically on every Recheck; USB wins again when it's back.
-- Windows has no mDNS for the `.local` name, so the probe also tries the Wi-Fi IP (`192.168.1.102`) after the name; Noctis reaches the unit that way.
+  automatically on every Recheck; USB wins again when it's back. If `.local` resolution is
+  unavailable, it then tries the last-known Wi-Fi IP (`192.168.2.176`).
 - `--mcp=<url>` / `MASCHINE_MCP` pins an endpoint. Picking one in the header dropdown pins it
   for the session.
 - The server has **no auth** — keep it on a trusted network / turn it off when done.
