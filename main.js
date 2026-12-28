@@ -118,14 +118,45 @@ ipcMain.handle('mcp:call', async (_e, tool, callArgs) => {
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) =>
   setTimeout(() => rej(new Error('timeout')), ms))]);
 async function probeUrl(url) {
-  const oldUrl = MCP_URL, oldSid = sid;
-  MCP_URL = url; sid = null;
+  // Probe without touching MCP_URL/sid or the call queue. A pinned endpoint can
+  // have other calls queued behind an unreachable transport; a direct,
+  // abortable probe keeps "Recheck" responsive and avoids poisoning the queue.
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 3500);
+  const headers = {'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream'};
+  const parse = raw => {
+    if (raw.trim().startsWith('{')) return JSON.parse(raw);
+    for (const line of raw.split(/\r?\n/)) {
+      if (line.startsWith('data:')) return JSON.parse(line.slice(5).trim());
+    }
+    throw new Error('unparseable MCP response');
+  };
   try {
-    const info = await withTimeout(callRaw('get_app_info', {}), 4000);
-    return { ok: true, url, app: info };
+    const r1 = await fetch(url, {
+      method: 'POST', headers, signal: ctrl.signal,
+      body: JSON.stringify({jsonrpc: '2.0', id: 1, method: 'initialize',
+        params: {protocolVersion: '2025-03-26', capabilities: {}, clientInfo: {name: 'maschine-assistant', version: '0.1'}}})
+    });
+    const newSid = r1.headers.get('mcp-session-id');
+    await r1.text();
+    const h2 = Object.assign({}, headers);
+    if (newSid) h2['Mcp-Session-Id'] = newSid;
+    const r2 = await fetch(url, {
+      method: 'POST', headers: h2, signal: ctrl.signal,
+      body: JSON.stringify({jsonrpc: '2.0', id: 2, method: 'tools/call',
+        params: {name: 'get_app_info', arguments: {}}})
+    });
+    const d = parse(await r2.text());
+    if (d.error) throw new Error(d.error.message || 'probe error');
+    const res = d.result;
+    if (!res || res.isError) throw new Error((res && res.content && res.content[0] && res.content[0].text) || 'probe error');
+    const info = res.structuredContent !== undefined && res.structuredContent !== null
+      ? res.structuredContent : (res.content ? JSON.parse(res.content[0].text) : null);
+    return {ok: true, url, app: info, sid: newSid || null};
   } catch (e) {
-    MCP_URL = oldUrl; sid = oldSid;
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 ipcMain.handle('mcp:health', async () => {
@@ -133,10 +164,10 @@ ipcMain.handle('mcp:health', async () => {
   const candidates = (MCP_PINNED || MCP_MANUAL) ? [MCP_URL] : [MCP_USB, MCP_WIFI, MCP_WIFI_IP];
   for (const url of candidates) {
     const r = await probeUrl(url);
-    if (r) return { ok: true, url, app: r.app };
+    if (r) { MCP_URL = url; sid = r.sid; return {ok: true, url, app: r.app}; }
   }
   sid = null;
-  return { ok: false, url: MCP_URL, error: 'Maschine+ unreachable (USB and WiFi)' };
+  return {ok: false, url: MCP_URL, error: 'Maschine+ unreachable (USB and WiFi)'};
 });
 ipcMain.handle('mcp:tools', async () => {
   try {

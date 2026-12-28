@@ -5547,15 +5547,23 @@ function bindNewPanels() {
 }
 
 /* ---------- boot ---------- */
-loadStemModes(); injectIcons(); health(); telemetryStart(); loadRollGroups(); loadTools(); initScaleUI(); initMIDI(); kitBind(); sampleBind(); renderKit(); kitSettings(); refreshKitLibrary(); setTimeout(layoutKitStage, 60); loadFavorites(); listLocal(''); mProducts(); arrBind(); bindNewPanels();
-$('midi-reload').onclick = initMIDI;
-setTimeout(resizeCanvases, 50);
-const tabParam = new URLSearchParams(location.search).get('tab');
-if (tabParam) { const tb = document.querySelector(`nav button[data-tab="${tabParam}"]`); if (tb) tb.click(); }
-if (new URLSearchParams(location.search).has('demo')) {
-  document.querySelector('nav button[data-tab="roll"]').click();
-  loadDemo();
+async function boot() {
+  loadStemModes(); injectIcons(); kitBind(); sampleBind(); renderKit(); kitSettings();
+  refreshKitLibrary(); setTimeout(layoutKitStage, 60); loadFavorites(); listLocal('');
+  arrBind(); bindNewPanels();
+  const demoMode = new URLSearchParams(location.search).has('demo');
+  if (!demoMode) await health(); else health();
+  telemetryStart(); loadRollGroups(); loadTools(); initScaleUI(); initMIDI(); mProducts();
+  setTimeout(resizeCanvases, 50);
+  const tabParam = new URLSearchParams(location.search).get('tab');
+  if (tabParam) { const tb = document.querySelector(`nav button[data-tab="${tabParam}"]`); if (tb) tb.click(); }
+  if (demoMode) {
+    document.querySelector('nav button[data-tab="roll"]').click();
+    loadDemo();
+  }
 }
+$('midi-reload').onclick = initMIDI;
+boot();
 </script>
 </body>
 </html>

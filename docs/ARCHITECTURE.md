@@ -40,13 +40,15 @@ MCP_MANUAL = true after mcp:setUrl (header selector)
   `structuredContent` when present, else parses `content[0].text`; `isError` becomes a thrown
   Error.
 - **All MCP traffic is serialised by `withMcpLock`.** `callRaw` and `mcp:tools` enqueue on
-  `MCP_QUEUE`; the unit closes the socket on concurrent requests, and boot now fires several
-  tabs' loaders plus the 1 Hz telemetry tick. The queue is in the main process, so renderer
-  calls, health probes and main-side export/profile calls share one sequence.
-- `mcp:health`: if not pinned/manual, probe **USB then Wi-Fi** with 4 s timeout each; the first
-  that answers `get_app_info` wins and becomes `MCP_URL`. If the USB cable is unplugged the
-  next Recheck lands on Wi-Fi; when it's back, USB wins again. A failed probe restores the old
-  URL/session.
+  `MCP_QUEUE`; the unit closes the socket on concurrent requests, and boot would otherwise fire
+  several tabs' loaders plus the 1 Hz telemetry tick. The queue is in the main process, so
+  renderer calls and main-side export/profile calls share one sequence. **Health probes are
+  outside the queue**: `probeUrl` uses a direct 3.5 s abortable fetch, because a queued probe
+  to an absent USB gadget would keep the lock for the full 60 s call timeout and stall every
+  later contender. Renderer boot awaits `health()` before starting the data loaders.
+- `mcp:health`: if not pinned/manual, probe **USB then Wi-Fi** with 3.5 s timeout each; the first
+  that answers `get_app_info` wins and becomes `MCP_URL`, with its session id installed. If the
+  USB cable is unplugged the next Recheck lands on Wi-Fi; when it's back, USB wins again.
 - `--mcp`/env or a manual selector pick pins one endpoint for the session.
 
 ## IPC surface
