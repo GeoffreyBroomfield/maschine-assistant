@@ -2,7 +2,7 @@
 """Maschine+ assistant — a local web UI over the unit's MCP server.
 
     python3 server.py                 # http://127.0.0.1:8791
-    MACHINE_MCP=http://192.168.2.176:3019/mcp python3 server.py
+    MACHINE_MCP=http://<unit-ip>:3019/mcp python3 server.py
 
 Stdlib only. The browser talks to this process; this process talks JSON-RPC
 to the Maschine+ (http://maschine-plus.local:3019/mcp, no auth).

@@ -90,6 +90,6 @@ snapshots). A footer polls `get_performance` and `get_master_routing` at 1 Hz.
   watched bounce folder as a favourite.
 - **iLok**: License Manager 5.3.2 crashes on macOS 27.2.1; installer 6.0.3 downloaded
   (needs admin password). Blocking the optional tiny AU-host idea.
-- Packaging: real signing/notarisation. Windows build exists (unpacked, Noctis); Linux untested.
+- Packaging: real signing/notarisation. A Windows build exists (unpacked); Linux untested.
 - Settings UI for MCP endpoint / favourites (today flag, env, selector, files in userData).
 - Project snapshots: no delete/diff UI; snapshot list uses manifest.json.

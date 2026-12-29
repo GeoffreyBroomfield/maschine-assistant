@@ -5,7 +5,7 @@ A desktop companion for Native Instruments **Maschine+**. It talks to the unit's
 whole sample library, building kits and patterns without the rotary maze, and arranging scenes on
 a draggable timeline — with a one-click **Send to Maschine** back over USB.
 
-Electron (macOS; plus a Windows build target), ad-hoc signed, installed as `~/Applications/Maschine Assistant.app` — and on Noctis as `dist/win-unpacked/Maschine Assistant.exe` with Desktop and Start Menu shortcuts.
+Electron (macOS; plus a Windows build target), ad-hoc signed, installed as `~/Applications/Maschine Assistant.app`. On Windows, `npm run dist:win` produces `dist/win-unpacked/Maschine Assistant.exe`.
 
 ![Kit workspace](app-theme.png)
 
@@ -46,7 +46,7 @@ meter from `get_performance` / `get_master_routing`.
 - **Wi-Fi fallback:** `http://maschine-plus.local:3019/mcp`. The unit's radio is 2.4 GHz
   802.11n (150 Mbit/s PHY); measured 29–51 Mbit/s and 9–16 ms ping. The app falls back
   automatically on every Recheck; USB wins again when it's back. If `.local` resolution is
-  unavailable, it then tries the last-known Wi-Fi IP (`192.168.2.176`).
+  unavailable, pin the unit's Wi-Fi address with `--mcp=<url>`.
 - `--mcp=<url>` / `MASCHINE_MCP` pins an endpoint. Picking one in the header dropdown pins it
   for the session.
 - The server has **no auth** — keep it on a trusted network / turn it off when done.
@@ -148,8 +148,8 @@ tools/         drum_tags.py — conservative tag planner/applier run on the Masc
 - No USB audio: the gadget exposes network + MIDI only. Samples get in by file (Send / drag) or
   line-in.
 - Real-time follow is visual only: MCP has ~20 ms control tick and is strictly sequential.
-- Windows: `npm run dist:win` produces `dist/win-unpacked`; built and launched on Noctis with
-  shortcuts. Linux untested.
+- Windows: `npm run dist:win` produces `dist/win-unpacked`; built and launched on Windows.
+  Linux untested.
 - Hardware screen/dialog MCP tools (`get_hardware_screenshot`, `get_open_dialog`,
   `press_dialog_button`) are still only reachable through the Tools tab.
 - No in-app settings dialog yet; endpoint via flag/env/selector and favourites in userData.
