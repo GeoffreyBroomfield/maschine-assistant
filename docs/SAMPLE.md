@@ -79,6 +79,8 @@ Sampler plays.
 | Grid | Quantize grid: 1/4, 1/8, 1/16 (default), 1/32 |
 | Strength | 0–100%; 100 snaps anchors all the way to the grid, 50 moves them halfway |
 | Quantize | Uses the current slice markers as Rubber Band time-map anchors and renders the quantized loop at Target BPM. Re-applying with another Strength/Grid uses the original anchor positions |
+| Cut mode | Toolbar selector: **Split into two equal slices** places one middle marker locally; **Trim to first half** / **Trim to second half** render a half-length local WAV and reset the loop to one slice; **Warp to double BPM** warps the loop to half its duration |
+| Cut | Runs the selected Cut mode on the current local copy; trims are non-destructive and become the copy Push sends |
 | Group | Target Group for Push; defaults to the current Group |
 | Mono/choke | On by default; Push applies `mono: true` so each slice gets Voice 1 / Choke Group 1 |
 | Add slice | Adds a local marker at the cursor (no unit call) |

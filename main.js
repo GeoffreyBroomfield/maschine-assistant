@@ -570,6 +570,29 @@ ipcMain.handle('sample:warp', async (_e, { path: src, sourceBpm, targetBpm, engi
   return { path: dest, name: path.basename(dest), bytes: fs.statSync(dest).size, wav, frames, engine: mode, sourceBpm: from, targetBpm: to };
 });
 
+ipcMain.handle('sample:cut', async (_e, { path: src, half } = {}) => {
+  if (!src || !fs.existsSync(src) || !/\.wav$/i.test(src)) throw new Error('cut needs a local WAV source');
+  const buf = fs.readFileSync(src);
+  const parsed = wavChunks(buf);
+  if (!parsed) throw new Error('cut needs a RIFF/WAVE file');
+  const { chunks, fmt, dataIndex } = parsed;
+  if (!fmt || ![1, 3].includes(fmt.format) || !fmt.blockAlign || !fmt.sampleRate) throw new Error('unsupported WAV format for cut');
+  const data = chunks[dataIndex];
+  const totalFrames = Math.floor((data.end - data.start) / fmt.blockAlign);
+  const halfFrames = Math.floor(totalFrames / 2);
+  if (halfFrames < 1) throw new Error('sample is too short to cut in half');
+  const keep = String(half) === 'second' ? 'second' : 'first';
+  const startFrame = keep === 'second' ? totalFrames - halfFrames : 0;
+  const out = sliceWav(buf, chunks, dataIndex, startFrame * fmt.blockAlign, halfFrames * fmt.blockAlign);
+  if (!out) throw new Error('could not cut WAV');
+  const dir = path.join(app.getPath('userData'), 'cut-cache');
+  fs.mkdirSync(dir, { recursive: true });
+  const base = stemSafe(path.basename(src).replace(/\.[^.]+$/, ''), 'cut');
+  const dest = path.join(dir, Date.now() + '-' + Math.floor(Math.random() * 1e6) + '-' + base + '-' + keep + '.wav');
+  fs.writeFileSync(dest, out);
+  return { path: dest, name: path.basename(dest), bytes: fs.statSync(dest).size, frames: halfFrames, sourceFrames: totalFrames, wav: fmt, mode: keep };
+});
+
 function wavChunks(buf) {
   if (buf.length < 12 || buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') return null;
   let off = 12; const chunks = []; let fmt = null; let dataIndex = -1;
@@ -594,15 +617,20 @@ function wavChunks(buf) {
   }
   return fmt && dataIndex >= 0 ? { chunks, fmt, dataIndex } : null;
 }
-function rebuildWav(buf, chunks, dataIndex, keepBytes) {
+function sliceWav(buf, chunks, dataIndex, startBytes, keepBytes) {
   const parts = [];
   let dataDone = false;
   for (let i = 0; i < chunks.length; i++) {
     const c = chunks[i];
-    const len = (i === dataIndex) ? Math.min(keepBytes, c.end - c.start) : (c.end - c.start);
-    if (i === dataIndex) dataDone = true;
+    let start = c.start;
+    let len = c.end - c.start;
+    if (i === dataIndex) {
+      start = Math.min(c.end, c.start + Math.max(0, startBytes));
+      len = Math.min(Math.max(0, keepBytes), c.end - start);
+      dataDone = true;
+    }
     const head = Buffer.alloc(8); head.write(c.id, 0, 'ascii'); head.writeUInt32LE(len, 4);
-    parts.push(head, buf.subarray(c.start, c.start + len));
+    parts.push(head, buf.subarray(start, start + len));
     if (len & 1) parts.push(Buffer.from([0]));
   }
   if (!dataDone) return null;
@@ -610,6 +638,9 @@ function rebuildWav(buf, chunks, dataIndex, keepBytes) {
   const out = Buffer.alloc(12 + body.length);
   out.write('RIFF', 0); out.writeUInt32LE(4 + body.length, 4); out.write('WAVE', 8); body.copy(out, 12);
   return out;
+}
+function rebuildWav(buf, chunks, dataIndex, keepBytes) {
+  return sliceWav(buf, chunks, dataIndex, 0, keepBytes);
 }
 function scanClipping(data, fmt) {
   const channels = fmt.channels || 1;

@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('maschine', {
   uploadSample: (host, localPath, remoteDir, name) => ipcRenderer.invoke('unit:upload', { host, localPath, remoteDir, name }),
   fetchSample: (remote) => ipcRenderer.invoke('sample:fetch', { remote }),
   warpSample: (cfg) => ipcRenderer.invoke('sample:warp', cfg),
+  cutSample: (cfg) => ipcRenderer.invoke('sample:cut', cfg),
   listDir: (dir) => ipcRenderer.invoke('fs:list', dir),
   getFavorites: () => ipcRenderer.invoke('fav:get'),
   setFavorites: (list) => ipcRenderer.invoke('fav:set', list),

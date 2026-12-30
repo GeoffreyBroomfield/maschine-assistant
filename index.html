@@ -521,6 +521,17 @@
     <button id="se-apply" class="pri" data-ico="check" disabled>Push to group</button>
     <span class="muted" id="se-msg"></span>
   </div>
+  <div class="row se-toolbar">
+    <label class="muted" for="se-cut-mode">Cut</label>
+    <select id="se-cut-mode" style="min-width:190px" title="Choose how the Cut button halves the current sample">
+      <option value="split">Split into two equal slices</option>
+      <option value="trim-first">Trim to first half</option>
+      <option value="trim-second">Trim to second half</option>
+      <option value="warp">Warp to double BPM (half duration)</option>
+    </select>
+    <button id="se-cut" disabled>Cut</button>
+    <span class="muted" id="se-cut-msg"></span>
+  </div>
   <div class="row" style="margin-top:0">
     <label class="muted" for="se-zoom">Zoom</label><input id="se-zoom" type="range" min="1" max="32" step="1" value="1" style="width:120px">
     <label class="muted" for="se-scroll">View</label><input id="se-scroll" type="range" min="0" max="1000" value="0" style="width:140px">
@@ -3036,7 +3047,7 @@ const SMP = {
   bpm: 120, bars: 8, targetBpm: 120, groups: [], targetGroup: null, selMarker: null, pushing: false, drag: null, suppressClick: 0,
   metroTimer: null, metroNext: 0, metroStart: 0, metroOn: false,
   warping: false, warped: false, sourceLocalPath: null, sourceFrames: 0, sourceRate: 48000, recipePath: null,
-  detecting: false, detectSens: 0.5, quantizing: false, quantizeBase: null,
+  detecting: false, detectSens: 0.5, quantizing: false, cutting: false, quantizeBase: null,
 };
 
 function seCtx() {
@@ -3260,6 +3271,7 @@ function seSync() {
   const warp = $('se-warp'), targetBpm = $('se-target-bpm'), engine = $('se-engine');
   const detect = $('se-detect'), sens = $('se-sens');
   const quantize = $('se-quantize'), qgrid = $('se-qgrid'), qstrength = $('se-qstrength');
+  const cut = $('se-cut'), cutMode = $('se-cut-mode');
   if (!load) return;
   load.disabled = SMP.loading;
   add.disabled = SMP.loading || SMP.detecting || !SMP.buffer || SMP.slices.length >= 16;
@@ -3278,6 +3290,8 @@ function seSync() {
   if (quantize) quantize.disabled = SMP.loading || SMP.warping || SMP.quantizing || !SMP.buffer || !SMP.sourceLocalPath;
   if (qgrid) qgrid.disabled = SMP.warping || SMP.quantizing;
   if (qstrength) qstrength.disabled = SMP.warping || SMP.quantizing;
+  if (cutMode) cutMode.disabled = SMP.loading || SMP.warping || SMP.quantizing || SMP.cutting;
+  if (cut) cut.disabled = SMP.loading || SMP.warping || SMP.quantizing || SMP.cutting || !SMP.buffer || !SMP.sourceLocalPath;
 }
 function seMetroStop() {
   if (SMP.metroTimer) { clearInterval(SMP.metroTimer); SMP.metroTimer = null; }
@@ -3731,6 +3745,56 @@ async function seWarp() {
     say('se-warp-msg', 'warp failed: ' + String(e.message || e).slice(0, 260));
   } finally { SMP.warping = false; seSync(); }
 }
+async function seCut() {
+  if (SMP.cutting || SMP.warping || SMP.quantizing || !SMP.buffer || !SMP.sourceLocalPath) return;
+  const mode = ($('se-cut-mode') && $('se-cut-mode').value) || 'split';
+  if (mode === 'split') {
+    const total = Math.round(SMP.frames);
+    if (total < 2) { say('se-cut-msg', 'sample is too short to split'); return; }
+    seSetCuts([Math.round(total / 2)]);
+    SMP.selMarker = null; SMP.cursor = 0; SMP.pos = 0; SMP.quantizeBase = null;
+    seSaveRecipe(); seUpdatePos(); seInfo(); seSync(); seDraw();
+    say('se-cut-msg', 'split into two equal slices');
+    return;
+  }
+  if (mode === 'warp') {
+    const sourceDur = (SMP.sourceFrames && SMP.sourceRate) ? (SMP.sourceFrames / SMP.sourceRate) : SMP.buffer.duration;
+    const sourceBpm = Math.max(20, Math.min(400, (SMP.bars * 4 * 60) / Math.max(0.001, sourceDur)));
+    const target = Math.max(20, Math.min(400, sourceBpm * 2));
+    if (target <= sourceBpm + 0.005) { say('se-cut-msg', 'already at maximum tempo'); return; }
+    SMP.targetBpm = target;
+    if ($('se-target-bpm')) $('se-target-bpm').value = target.toFixed(3);
+    say('se-cut-msg', `warping to ${target.toFixed(2)} BPM (half duration)…`);
+    await seWarp();
+    const msg = ($('se-warp-msg') && $('se-warp-msg').textContent) || '';
+    if (msg) say('se-cut-msg', msg);
+    return;
+  }
+  if (!(window.maschine && window.maschine.cutSample)) { say('se-cut-msg', 'cut needs the desktop app'); return; }
+  if (!SMP.localPath || !/\.wav$/i.test(SMP.localPath)) { say('se-cut-msg', 'trim needs a WAV sample'); return; }
+  const half = mode === 'trim-second' ? 'second' : 'first';
+  SMP.cutting = true; seSync();
+  try {
+    say('se-cut-msg', half === 'first' ? 'trimming to first half…' : 'trimming to second half…');
+    const r = await window.maschine.cutSample({ path: SMP.localPath, half });
+    const b64 = await window.maschine.readAudio(r.path);
+    const bin = atob(b64), u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    const bbuf = await seCtx().decodeAudioData(u8.slice(0).buffer);
+    const rate = (r.wav && r.wav.sampleRate) || SMP.fileRate;
+    const newFrames = Number(r.frames) || Math.round(bbuf.duration * rate);
+    SMP.buffer = bbuf; SMP.frames = newFrames; SMP.fileRate = rate; SMP.localPath = r.path; SMP.audioMeta = r.wav || null;
+    SMP.sourceLocalPath = r.path; SMP.sourceFrames = newFrames; SMP.sourceRate = rate;
+    SMP.slices = [{ start_frame: 0, end_frame: newFrames }];
+    SMP.selMarker = null; SMP.cursor = 0; SMP.pos = 0; SMP.quantizeBase = null;
+    SMP.bars = Math.max(0.25, SMP.bars / 2);
+    SMP.warped = true; SMP.recipePath = `${SMP.samplePath}?cut=${half}:${Date.now()}`;
+    seSetBars(SMP.bars);
+    say('se-cut-msg', `trimmed to ${half} half; ${SMP.buffer.duration.toFixed(3)} s, ${seBarsText(SMP.buffer.duration)} bars`);
+  } catch (e) {
+    say('se-cut-msg', 'cut failed: ' + String(e.message || e).slice(0, 260));
+  } finally { SMP.cutting = false; seSync(); }
+}
 async function seQuantize() {
   if (SMP.warping || SMP.quantizing || !SMP.buffer || !SMP.sourceLocalPath) return;
   if (!(window.maschine && window.maschine.warpSample)) { say('se-warp-msg', 'quantize needs the desktop app'); return; }
@@ -3816,6 +3880,7 @@ function sampleBind() {
   $('se-sens').oninput = e => { SMP.detectSens = Number(e.target.value) || 0.5; if ($('se-sens-val')) $('se-sens-val').textContent = SMP.detectSens.toFixed(2); };
   $('se-target-bpm').oninput = e => { SMP.targetBpm = Math.max(20, Math.min(400, Number(e.target.value) || 120)); seSync(); };
   $('se-warp').onclick = seWarp;
+  $('se-cut').onclick = seCut;
   $('se-quantize').onclick = seQuantize;
   $('se-qstrength').oninput = e => { if ($('se-qstrength-val')) $('se-qstrength-val').textContent = Math.round(Number(e.target.value) || 0) + '%'; };
   $('se-target').onchange = e => { SMP.targetGroup = Number(e.target.value); seSync(); };
