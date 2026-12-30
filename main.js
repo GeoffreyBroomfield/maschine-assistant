@@ -510,11 +510,24 @@ ipcMain.handle('sample:fetch', async (_e, { remote } = {}) => {
   return { path: dest, name: path.posix.basename(remote), bytes: fs.statSync(dest).size, wav, frames };
 });
 
+function rubberBandExe() {
+  if (process.env.RUBBERBAND) return process.env.RUBBERBAND;
+  const exeName = process.platform === 'win32' ? 'rubberband.exe' : 'rubberband';
+  const candidates = [];
+  if (process.platform === 'darwin') candidates.push('/opt/homebrew/bin/rubberband', '/usr/local/bin/rubberband');
+  if (process.resourcesPath) candidates.push(path.join(process.resourcesPath, 'rubberband', exeName));
+  candidates.push(path.join(__dirname, 'tools', 'rubberband', exeName));
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return exeName;
+}
+
 ipcMain.handle('sample:warp', async (_e, { path: src, sourceBpm, targetBpm, engine, timeMap, duration } = {}) => {
   if (!src || !fs.existsSync(src) || !/\.wav$/i.test(src)) throw new Error('bad local source for warp');
   const from = Number(sourceBpm), to = Number(targetBpm);
   if (!(from > 0) || !(to > 0) || from > 400 || to > 400) throw new Error('bad warp BPM');
-  const exe = process.env.RUBBERBAND || (fs.existsSync('/opt/homebrew/bin/rubberband') ? '/opt/homebrew/bin/rubberband' : 'rubberband');
+  const exe = rubberBandExe();
   const dir = path.join(app.getPath('userData'), 'warp-cache');
   fs.mkdirSync(dir, { recursive: true });
   const base = stemSafe(path.basename(src).replace(/\.[^.]+$/, ''), 'warp');
@@ -534,10 +547,12 @@ ipcMain.handle('sample:warp', async (_e, { path: src, sourceBpm, targetBpm, engi
   args.push(src, dest);
   try {
     await new Promise((resolve, reject) => {
-      const p = spawn(exe, args);
+      const p = spawn(exe, args, { windowsHide: true });
       let err = '';
       p.stderr.on('data', d => { err += d; if (err.length > 4000) err = err.slice(-4000); });
-      p.on('error', reject);
+      p.on('error', e => reject(new Error(e && e.code === 'ENOENT'
+        ? `Rubber Band not found (${exe}); install it or set RUBBERBAND`
+        : String((e && e.message) || e))));
       p.on('close', code => code === 0 ? resolve() : reject(new Error('rubberband exit ' + code + ': ' + err.trim().slice(-300))));
     });
   } finally {

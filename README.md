@@ -55,7 +55,7 @@ meter from `get_performance` / `get_master_routing`.
 
 ## Install / run
 
-Requires **Rubber Band 4** for the Sample tab’s Warp: `brew install rubberband`.
+Requires **Rubber Band 4** for the Sample tab's Warp. The Windows build bundles the GPL Rubber Band 4 command-line executable in `tools/rubberband` and copies it to `resources/rubberband`; on macOS install it with `brew install rubberband`. Set `RUBBERBAND` to override the executable path.
 
 ```sh
 open "$HOME/Applications/Maschine Assistant.app"     # installed copy

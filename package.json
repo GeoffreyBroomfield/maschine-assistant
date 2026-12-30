@@ -21,6 +21,13 @@
       "package.json",
       "tools/drum_tags.py"
     ],
+    "extraResources": [
+      {
+        "from": "tools/rubberband",
+        "to": "rubberband",
+        "filter": ["rubberband.exe", "sndfile.dll", "COPYING.txt", "README.txt"]
+      }
+    ],
     "directories": {
       "output": "dist"
     },

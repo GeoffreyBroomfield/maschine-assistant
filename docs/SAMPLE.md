@@ -162,8 +162,8 @@ re-slicing clears the anchor base.
 ## Elastic / warp
 
 Warp is a uniform tempo change for the whole loop: `Target BPM` versus the detected Loop BPM.
-It runs through **Rubber Band 4** on the Mac, not the per-transient SoX method that sounded
-grainy. `Fine · R3` is the default; `Fast · R2` is quicker and `Drums · R2 crisp 6` selects
+It runs through **Rubber Band 4** (bundled on Windows, `brew install rubberband` on macOS), not
+the per-transient SoX method that sounded grainy. `Fine · R3` is the default; `Fast · R2` is quicker and `Drums · R2 crisp 6` selects
 Rubber Band's drum-oriented R2 preset. The rendered file is local; the source WAV on the card
 is never overwritten. `Push` uses the warped copy and scales the local slice markers with it.
 Target BPM and Elastic remain editable after a warp; **Warp** re-renders from the original
