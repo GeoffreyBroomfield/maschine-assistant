@@ -1,0 +1,17 @@
+{
+  "modules": [
+    {
+      "id": "coproducer",
+      "name": "Co-Producer",
+      "icon": "plug",
+      "kind": "vst-host",
+      "platforms": ["win32"],
+      "description": "Output Co-Producer hosted inside Maschine Assistant. Drop audio here to upload it into the focused Maschine+ Sound.",
+      "plugin": "C:\\Program Files\\Common Files\\VST3\\Co-Producer.vst3",
+      "helper": "Co-Producer Bridge.exe",
+      "helperPaths": [
+        "../coproducer-bridge/build/CoProducerBridge_artefacts/Release/Co-Producer Bridge.exe"
+      ]
+    }
+  ]
+}

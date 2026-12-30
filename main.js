@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, session, dialog, shell } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, session, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -873,6 +873,173 @@ ipcMain.handle('shell:openPath', async (_e, p) => {
   return { ok: !r, error: r || null };
 });
 
+// ---------------------------------------------------------------------------
+// Assistant tool modules (manifest-driven, embedded native hosts)
+// ---------------------------------------------------------------------------
+const TOOL_MODULES_FILE = path.join(__dirname, 'tools', 'modules.json');
+const TOOL_STATE = new Map();
+
+function toolState(id) {
+  let s = TOOL_STATE.get(id);
+  if (!s) { s = { child: null, running: false, owner: null, plugin: '', width: 0, height: 0, error: '' }; TOOL_STATE.set(id, s); }
+  return s;
+}
+function loadToolModules() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(TOOL_MODULES_FILE, 'utf8'));
+    const modules = Array.isArray(parsed) ? parsed : (parsed.modules || []);
+    return modules
+      .filter(m => m && m.id && m.name && (!Array.isArray(m.platforms) || m.platforms.includes(process.platform)))
+      .map(m => ({ ...m, id: String(m.id), name: String(m.name) }));
+  } catch (e) {
+    console.error('tools: could not read modules.json:', e.message);
+    return [];
+  }
+}
+function toolHelperCandidates(mod) {
+  const out = [];
+  const envKey = 'ASSISTANT_TOOL_' + String(mod.id).toUpperCase().replace(/[^A-Z0-9]/g, '_') + '_HELPER';
+  if (process.env[envKey]) out.push(process.env[envKey]);
+  if (mod.id === 'coproducer' && process.env.COPRODUCER_BRIDGE_EXE) out.push(process.env.COPRODUCER_BRIDGE_EXE);
+  if (process.resourcesPath && mod.helper) out.push(path.join(process.resourcesPath, 'tools', mod.id, mod.helper));
+  if (mod.helper) out.push(path.join(__dirname, 'tools', mod.id, mod.helper));
+  for (const p of (mod.helperPaths || [])) out.push(path.resolve(__dirname, p));
+  if (mod.id === 'coproducer') {
+    const exe = 'Co-Producer Bridge.exe';
+    out.push(path.resolve(__dirname, '..', 'coproducer-bridge', 'build', 'CoProducerBridge_artefacts', 'Release', exe));
+    out.push(path.resolve(path.dirname(process.execPath), '..', '..', '..', 'coproducer-bridge', 'build', 'CoProducerBridge_artefacts', 'Release', exe));
+  }
+  return [...new Set(out.filter(Boolean))];
+}
+function findToolHelper(mod) {
+  for (const p of toolHelperCandidates(mod)) {
+    try { if (fs.existsSync(p) && fs.statSync(p).isFile()) return p; } catch (e) {}
+  }
+  return null;
+}
+function toolModulesForRenderer() {
+  return loadToolModules().map(mod => {
+    const st = toolState(mod.id);
+    const helperPath = mod.kind === 'vst-host' ? findToolHelper(mod) : null;
+    return { ...mod, helperPath: helperPath || null, helperFound: mod.kind === 'vst-host' ? !!helperPath : true,
+      running: !!st.running, pluginInfo: st.plugin || '', width: st.width || 0, height: st.height || 0, error: st.error || '' };
+  });
+}
+function sendToolEvent(id, event) {
+  const st = toolState(id);
+  if (!st.owner || st.owner.isDestroyed()) return;
+  try { st.owner.send('tools:event', { id, event }); } catch (e) {}
+}
+function writeToolMessage(id, message) {
+  const st = toolState(id);
+  if (!st.child || !st.child.stdin || st.child.stdin.destroyed) return false;
+  try { st.child.stdin.write(JSON.stringify(message) + '\n'); return true; } catch (e) { return false; }
+}
+function stopAllTools() {
+  for (const [id, st] of TOOL_STATE) {
+    const child = st.child;
+    if (!child) continue;
+    writeToolMessage(id, { type: 'quit' });
+    try { child.kill(); } catch (e) {}
+    st.child = null; st.running = false;
+  }
+}
+ipcMain.handle('tools:modules', () => toolModulesForRenderer());
+ipcMain.handle('tools:start', async (event, { id } = {}) => {
+  const mod = loadToolModules().find(m => m.id === id);
+  if (!mod) return { ok: false, error: 'Unknown tool module.' };
+  if (mod.kind !== 'vst-host') return { ok: true, native: false };
+  const st = toolState(id);
+  if (st.running && st.child)
+    return { ok: true, already: true, native: true, width: st.width || 0, height: st.height || 0, plugin: st.plugin || '' };
+  if (process.platform !== 'win32') return { ok: false, error: 'Embedded VST hosting is Windows-only.' };
+  const helperPath = findToolHelper(mod);
+  if (!helperPath) return { ok: false, error: 'Tool helper exe not found; build it or set the module helper path.' };
+  if (!mod.plugin || !fs.existsSync(mod.plugin)) return { ok: false, error: 'Plug-in not found: ' + (mod.plugin || '(not set)') };
+  const win = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getAllWindows()[0];
+  if (!win) return { ok: false, error: 'No Assistant window.' };
+  let parentHwnd = 0n;
+  try {
+    const buf = win.getNativeWindowHandle();
+    parentHwnd = buf.length >= 8 ? buf.readBigUInt64LE(0) : BigInt(buf.readUInt32LE(0));
+  } catch (e) { return { ok: false, error: 'Could not read the Assistant window handle.' }; }
+  if (!parentHwnd) return { ok: false, error: 'Invalid Assistant window handle.' };
+
+  let child;
+  try {
+    child = spawn(helperPath, ['--embed', '--parent=' + parentHwnd.toString(), '--plugin=' + mod.plugin], {
+      cwd: path.dirname(helperPath), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
+    });
+  } catch (e) { return { ok: false, error: 'Could not start tool helper: ' + e.message }; }
+
+  st.child = child; st.running = true; st.owner = event.sender; st.plugin = ''; st.width = 0; st.height = 0;
+  st.error = ''; st.stderr = '';
+  let buffer = '';
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', chunk => {
+    if (st.child !== child) return;
+    buffer += chunk;
+    let cut;
+    while ((cut = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, cut).trim();
+      buffer = buffer.slice(cut + 1);
+      if (!line) continue;
+      let evt;
+      try { evt = JSON.parse(line); } catch (e) { evt = { type: 'log', message: line }; }
+      if (evt.type === 'ready') {
+        st.plugin = evt.plugin || ''; st.width = Number(evt.width) || 0; st.height = Number(evt.height) || 0;
+      } else if (evt.type === 'error') {
+        st.error = evt.message || 'Tool failed to start.';
+      }
+      sendToolEvent(id, evt);
+    }
+  });
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', chunk => { st.stderr = (st.stderr + chunk).slice(-4000); });
+  child.on('error', err => {
+    if (st.child !== child) return;
+    st.error = err.message || 'Tool process error.';
+    st.running = false; st.child = null;
+    sendToolEvent(id, { type: 'error', message: st.error });
+  });
+  child.on('close', (code, signal) => {
+    if (st.child !== child) return;
+    st.running = false; st.child = null;
+    sendToolEvent(id, { type: 'closed', code, signal });
+  });
+  return { ok: true, native: true, pid: child.pid, helperPath };
+});
+ipcMain.handle('tools:stop', async (_event, { id } = {}) => {
+  const st = toolState(id);
+  const child = st.child;
+  if (!child) { st.running = false; return { ok: true }; }
+  st.child = null; st.running = false; st.width = 0; st.height = 0;
+  try { child.stdin.write(JSON.stringify({ type: 'quit' }) + '\n'); } catch (e) {}
+  setTimeout(() => {
+    try { if (child.exitCode === null) child.kill(); } catch (e) {}
+  }, 1500);
+  return { ok: true };
+});
+ipcMain.handle('tools:focus', async (_event, { id, visible } = {}) => {
+  if (visible) {
+    for (const [otherId, st] of TOOL_STATE) {
+      if (otherId !== id && st.child) writeToolMessage(otherId, { type: 'hide' });
+    }
+  }
+  const st = toolState(id);
+  if (st.child) writeToolMessage(id, { type: visible ? 'show' : 'hide' });
+  return { ok: true };
+});
+ipcMain.on('tools:bounds', (_event, { id, x, y, w, h, vx, vy, vw, vh } = {}) => {
+  if (!id) return;
+  const nx = Math.round(x || 0), ny = Math.round(y || 0), nw = Math.round(w || 0), nh = Math.round(h || 0);
+  writeToolMessage(id, {
+    type: 'bounds', x: nx, y: ny, w: nw, h: nh,
+    vx: Math.round(vx == null ? nx : vx), vy: Math.round(vy == null ? ny : vy),
+    vw: Math.round(vw == null ? nw : vw), vh: Math.round(vh == null ? nh : vh),
+  });
+});
+
 ipcMain.handle('chords', () =>
   JSON.parse(fs.readFileSync(path.join(__dirname, 'chords.json'), 'utf8')));
 
@@ -1134,6 +1301,100 @@ ipcMain.handle('perf:profile', async (_e, { projectName } = {}) => {
   }
 });
 
+const NAV_PAGES = [
+  ['Arranger', 'arranger'], ['Piano Roll', 'roll'], ['Kit', 'kit'], ['Sample', 'sample'],
+  ['Synth', 'synth'], ['Editor', 'editor'], ['Chain', 'chain'],
+  ['Loops', 'loops'], ['Library', 'library'], ['Project', 'project'], ['System', 'system'], ['Tags', 'tags'],
+];
+
+function buildAppMenu(win) {
+  const send = (cmd, arg) => {
+    if (win && !win.isDestroyed()) win.webContents.send('menu:command', { cmd, arg });
+  };
+  const isMac = process.platform === 'darwin';
+  const template = [
+    ...(isMac ? [{
+      label: app.name,
+      submenu: [
+        { role: 'about' }, { type: 'separator' },
+        { role: 'services' }, { type: 'separator' },
+        { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' },
+        { role: 'quit' },
+      ],
+    }] : []),
+    {
+      label: 'File',
+      submenu: [
+        { label: 'Reconnect', accelerator: 'CmdOrCtrl+Shift+R', click: () => send('reconnect') },
+        { type: 'separator' },
+        isMac ? { role: 'close' } : { role: 'quit' },
+      ],
+    },
+    {
+      label: 'Edit',
+      submenu: [
+        { role: 'undo' }, { role: 'redo' }, { type: 'separator' },
+        { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' },
+      ],
+    },
+    {
+      label: 'View',
+      submenu: [
+        { label: 'Jump to Page…', accelerator: 'CmdOrCtrl+K', click: () => send('palette') },
+        { type: 'separator' },
+        { role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' },
+        { type: 'separator' },
+        { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' },
+        { type: 'separator' },
+        { role: 'togglefullscreen' },
+      ],
+    },
+    {
+      label: 'Go',
+      submenu: [
+        ...NAV_PAGES.map(([label, tab]) => ({ label, click: () => send('tab', tab) })),
+        ...(loadToolModules().length ? [
+          { type: 'separator' },
+          ...loadToolModules().map(mod => ({ label: mod.name, click: () => send('tab', 'tool:' + mod.id) })),
+        ] : []),
+        { type: 'separator' },
+        { label: 'Debug Console', click: () => send('debug') },
+      ],
+    },
+    {
+      label: 'Window',
+      submenu: [
+        { role: 'minimize' },
+        ...(isMac ? [{ role: 'zoom' }, { type: 'separator' }, { role: 'front' }] : [{ role: 'close' }]),
+      ],
+    },
+    {
+      role: 'help',
+      submenu: [
+        {
+          label: 'Keyboard Shortcuts',
+          click: () => dialog.showMessageBox(win, {
+            type: 'info',
+            title: 'Keyboard Shortcuts',
+            message: 'Maschine Assistant shortcuts',
+            detail: 'Ctrl/Cmd+K — Jump to page\nAlt+1–4 — Open workspace\nCtrl/Cmd+Page Up/Down — Previous / next page\nCtrl/Cmd+Shift+R — Reconnect',
+          }),
+        },
+        {
+          label: 'About Maschine Assistant',
+          click: () => dialog.showMessageBox(win, {
+            type: 'info',
+            title: 'About Maschine Assistant',
+            message: 'Maschine Assistant',
+            detail: `Control surface for Native Instruments Maschine+\nVersion ${app.getVersion()}`,
+          }),
+        },
+      ],
+    },
+  ];
+  return Menu.buildFromTemplate(template);
+}
+
 function createWindow() {
   const win = new BrowserWindow({
     width: WIN_W,
@@ -1141,7 +1402,7 @@ function createWindow() {
     minWidth: 1000,
     minHeight: 700,
     title: 'Maschine Assistant',
-    backgroundColor: '#111214',
+    backgroundColor: '#1b1b1b',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -1149,7 +1410,8 @@ function createWindow() {
       sandbox: false,
     },
   });
-  win.setMenuBarVisibility(false);
+  Menu.setApplicationMenu(buildAppMenu(win));
+  win.on('closed', stopAllTools);
 
   if (SHOT) {
     win.webContents.once('did-finish-load', () => {
@@ -1186,4 +1448,5 @@ if (gotLock) {
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();
   });
+  app.on('before-quit', stopAllTools);
 }

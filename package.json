@@ -19,7 +19,8 @@
       "index.html",
       "chords.json",
       "package.json",
-      "tools/drum_tags.py"
+      "tools/drum_tags.py",
+      "tools/modules.json"
     ],
     "extraResources": [
       {
@@ -40,6 +41,12 @@
     "win": {
       "target": [
         "dir"
+      ],
+      "extraResources": [
+        {
+          "from": "../coproducer-bridge/build/CoProducerBridge_artefacts/Release/Co-Producer Bridge.exe",
+          "to": "tools/coproducer/Co-Producer Bridge.exe"
+        }
       ]
     }
   },

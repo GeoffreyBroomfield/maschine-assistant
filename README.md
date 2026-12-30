@@ -9,6 +9,22 @@ Electron (macOS; plus a Windows build target), ad-hoc signed, installed as `~/Ap
 
 ![Kit workspace](app-theme.png)
 
+## Workspaces
+
+The sidebar groups every page into five workspaces:
+
+- **Song** — Arranger, Piano Roll
+- **Sound** — Kit, Sample, Synth, Editor, Chain
+- **Library** — Loops, Library
+- **Tools** — manifest-driven tool modules from `tools/modules.json` (Co-Producer)
+- **System** — Project, System, Tags, MCP Console
+
+**Ctrl/Cmd+K** opens the command palette. **Alt+1–5** jumps to a workspace's last page, and **Ctrl/Cmd+PageUp/PageDown** cycles pages. The last page is restored on launch. The connection/status controls live in the header and telemetry stays in the footer across every workspace.
+
+The native application menu mirrors the app: **File** (Reconnect), **Edit**, **View** (Jump to Page, zoom, full screen), **Go** (every page, every tool module and the debug console), **Window**, and **Help** (keyboard shortcuts). On macOS the app menu carries the standard About/Hide/Quit roles.
+
+The interface follows Maschine's flat dark surface language: orange accent, compact controls, segmented level buttons and visible steppers for slot/page. The **debug** checkbox in the sidebar reveals raw MCP responses and the **Tools** console. It's off by default; normal pages show human-readable summaries instead of JSON.
+
 ## Tabs
 
 | Tab | What it does |
@@ -17,14 +33,16 @@ Electron (macOS; plus a Windows build target), ad-hoc signed, installed as `~/Ap
 | **Kit** | Three columns — sample browser (This Mac / Maschine+), a 4×4 pad grid, pad settings. Drag audio onto a pad **or anywhere on the Kit tab**; file-promise/raw-audio drops (Co-Producer and similar) are staged in `Documents/Maschine Assistant/Co-Producer`. Audition with WebAudio, save/load `.kit` recipes, and **Send to Maschine**: uploads samples over SSH, rescans, creates the group, loads each pad, applies level/pan/tune/polyphony/envelope, saves the `.mxgrp`. |
 | **Sample** | Focused Sampler waveform from the card, bar ruler and click, local non-destructive slice markers, **16 slices**, **Detect slices**, QWERTY slice audition, Rubber Band **Warp** with elastic presets and **Quantize** to grid, a selectable **Cut** mode (split, trim first/second half, warp to double BPM), and **Push to group** with Mono (Voice 1 / Choke 1) into the selected Group. Drop a local audio file on this tab to upload and load it into the focused sound. See [docs/SAMPLE.md](docs/SAMPLE.md). |
 | **Piano Roll** | FL-style canvas roll for the focused group/pattern: draw, move, resize, marquee, undo/redo, velocity lane, scale lock, chord stamp + draggable palette (linked chord blocks). **Commit → new pattern**. The **Pattern events** panel edits probability/mute, CC, pitch bend, channel pressure and poly pressure on the focused pattern; **Note settings** exposes step grid, keyboard mode, root/base key and probability lock; **Export MIDI** writes a local `.mid`. |
-| **Synth** | Reads the focused sound's plug-in parameter pages (`get_parameters`) and writes knobs with `set_parameters`; pattern **modulation** lane plus project **parameter snapshots** and perform/morph settings. Optional follow. |
+| **Synth** | Reads the focused sound's plug-in parameter pages (`get_parameters`) and writes knobs with `set_parameters`; segmented **Sound / Group / Master** level buttons and slot/page steppers; pattern **modulation** lane plus project **parameter snapshots** and perform/morph settings. Optional follow. |
+| **Editor** | Dedicated page-based plug-in editor: finds the focused sound's Snarl instance (falls back to the first plug-in slot), reads every parameter page, labels Snarl's pages Oscillator / Envelope & LFO / Preset & FX / Warp / Sub / Noise, and writes controls by stable `slot_id`. Follow polls the active editor. Generic plug-ins still render their pages. |
 | **Chain** | Sound, Group or Master plug-in chain: read slots, move, replace, add internal Maschine modules and installed VST/VST3 plug-ins, remove, and jump straight to a slot's parameters in Synth. |
+| **Co-Producer** | Tool module in the **Tools** workspace. Hosts Output Co-Producer VST3 inside the Assistant window (`Co-Producer Bridge.exe --embed`) and shows a shared drop zone that uploads audio to the focused Maschine+ Sound. Modules and the helper contract are documented in [docs/TOOLS.md](docs/TOOLS.md). |
 | **Loops** | Local loop library over chosen folders (Co-Producer drops, detected Splice folders, favourites, added folders): recursive audio scan with WAV duration, BPM/key/type heuristic, search/filter, heuristic **Suggest** ranking, WebAudio audition, drag to a Kit pad, or upload and load into the focused sound. No cloud account or Splice/Co-Producer API is used. |
 | **Library** | NI products and install/update/uninstall tasks, Custom VSTs (list/rescan/enable), group clipboard/colour/import/delete, `.mxsnd` save, content paths with per-path rescan, library location issues and the browser preview-file probe. |
 | **System** | Audio and system settings (sample rate, buffer, Ableton Link, output mirroring, airplane mode), MIDI inputs/outputs, audio threads and the performance recorder. **Stop & save CSVs** writes the five recorder CSVs into `Documents/Maschine Assistant/Profiles`. |
 | **Project** | Copies the open `.mxprj` and every referenced sample to `Documents/Maschine Assistant/Snapshots`, lists and restores them, and can auto-snapshot before Send/Bounce. **Save now / Save as / Save with samples / New project** cover project files and hybrid `new_project` starts. See [docs/PROJECT.md](docs/PROJECT.md). |
 | **Tags** | Conservative drum-library tagging over SSH: scans `User Content/drums`, proposes only clear folder/filename tags, exports the unmatched review list, and writes to the library DB after backing it up and restarting Maschine. See [docs/TAGS.md](docs/TAGS.md). |
-| **Tools** | Every MCP tool with its input schema and a raw JSON call box. The escape hatch. |
+| **MCP Console** | Every MCP tool with its input schema and a raw JSON call box. The escape hatch; visible only when **debug** is on. |
 
 ![Arranger](arranger-demo.png)
 ![Stems panel](docs/stems-panel.png)

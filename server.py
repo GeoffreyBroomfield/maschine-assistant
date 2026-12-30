@@ -10,6 +10,7 @@ to the Maschine+ (http://maschine-plus.local:3019/mcp, no auth).
 import argparse
 import json
 import os
+import sys
 import threading
 import urllib.error
 import urllib.request
@@ -113,6 +114,14 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/chords.json":
             with open(os.path.join(HERE, "chords.json"), "rb") as f:
                 return self._send(200, f.read(), "application/json")
+        if path == "/api/modules":
+            try:
+                with open(os.path.join(HERE, "tools", "modules.json"), "r", encoding="utf-8") as f:
+                    mods = json.load(f).get("modules", [])
+                mods = [m for m in mods if not m.get("platforms") or sys.platform in m["platforms"]]
+                return self._send(200, {"modules": mods})
+            except Exception as e:
+                return self._send(500, {"ok": False, "error": str(e)[:300]})
         if path == "/api/health":
             try:
                 info = MCP_CLIENT.call("get_app_info", {}, timeout=6)

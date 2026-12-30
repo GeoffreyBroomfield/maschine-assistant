@@ -28,6 +28,12 @@ contextBridge.exposeInMainWorld('maschine', {
   removeUnitDir: (host, dir) => ipcRenderer.invoke('unit:removeDir', { host, dir }),
   fetchStems: (cfg) => ipcRenderer.invoke('stems:fetch', cfg),
   openPath: (p) => ipcRenderer.invoke('shell:openPath', p),
+  toolModules: () => ipcRenderer.invoke('tools:modules'),
+  toolStart: (id) => ipcRenderer.invoke('tools:start', { id }),
+  toolStop: (id) => ipcRenderer.invoke('tools:stop', { id }),
+  toolFocus: (id, visible) => ipcRenderer.invoke('tools:focus', { id, visible }),
+  toolBounds: (id, frame) => ipcRenderer.send('tools:bounds', { id, ...(frame || {}) }),
+  onToolEvent: (cb) => { ipcRenderer.on('tools:event', (_, msg) => cb(msg)); },
   createSnapshot: (cfg) => ipcRenderer.invoke('snapshots:create', cfg),
   listSnapshots: () => ipcRenderer.invoke('snapshots:list'),
   restoreSnapshot: (cfg) => ipcRenderer.invoke('snapshots:restore', cfg),
@@ -39,4 +45,5 @@ contextBridge.exposeInMainWorld('maschine', {
   scanLibrary: (roots, opts) => ipcRenderer.invoke('library:scan', { roots, opts }),
   exportMidi: (cfg) => ipcRenderer.invoke('midi:export', cfg),
   profilePerf: (cfg) => ipcRenderer.invoke('perf:profile', cfg),
+  onMenuCommand: (cb) => { ipcRenderer.on('menu:command', (_, msg) => cb(msg)); },
 });
