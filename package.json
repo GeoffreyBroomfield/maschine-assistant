@@ -8,7 +8,9 @@
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --mac --dir",
-    "dist:win": "electron-builder --win --dir"
+    "dist:win": "electron-builder --win --dir",
+    "dist:dmg": "electron-builder --mac dmg",
+    "dist:exe": "electron-builder --win nsis"
   },
   "build": {
     "appId": "local.maschine.assistant",
@@ -26,7 +28,12 @@
       {
         "from": "tools/rubberband",
         "to": "rubberband",
-        "filter": ["rubberband.exe", "sndfile.dll", "COPYING.txt", "README.txt"]
+        "filter": [
+          "rubberband.exe",
+          "sndfile.dll",
+          "COPYING.txt",
+          "README.txt"
+        ]
       }
     ],
     "directories": {
@@ -34,20 +41,33 @@
     },
     "mac": {
       "target": [
-        "dir"
+        "dmg"
       ],
-      "category": "public.app-category.music"
+      "category": "public.app-category.music",
+      "extraResources": [
+        {
+          "from": "../coproducer-bridge/build/CoProducerBridge_artefacts/Release/Co-Producer Bridge.app",
+          "to": "tools/coproducer/Co-Producer Bridge.app"
+        }
+      ],
+      "artifactName": "Maschine-Assistant-${version}-${arch}.${ext}"
     },
     "win": {
       "target": [
-        "dir"
+        "nsis"
       ],
       "extraResources": [
         {
           "from": "../coproducer-bridge/build/CoProducerBridge_artefacts/Release/Co-Producer Bridge.exe",
           "to": "tools/coproducer/Co-Producer Bridge.exe"
         }
-      ]
+      ],
+      "artifactName": "Maschine-Assistant-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true
     }
   },
   "devDependencies": {

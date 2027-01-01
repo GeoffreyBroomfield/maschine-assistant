@@ -896,16 +896,27 @@ function loadToolModules() {
     return [];
   }
 }
+// Manifest fields may be a plain value or an object keyed by process.platform.
+function toolPlatformValue(value) {
+  if (value && typeof value === 'object') return value[process.platform] || value.default || null;
+  return value || null;
+}
 function toolHelperCandidates(mod) {
   const out = [];
   const envKey = 'ASSISTANT_TOOL_' + String(mod.id).toUpperCase().replace(/[^A-Z0-9]/g, '_') + '_HELPER';
   if (process.env[envKey]) out.push(process.env[envKey]);
   if (mod.id === 'coproducer' && process.env.COPRODUCER_BRIDGE_EXE) out.push(process.env.COPRODUCER_BRIDGE_EXE);
-  if (process.resourcesPath && mod.helper) out.push(path.join(process.resourcesPath, 'tools', mod.id, mod.helper));
-  if (mod.helper) out.push(path.join(__dirname, 'tools', mod.id, mod.helper));
-  for (const p of (mod.helperPaths || [])) out.push(path.resolve(__dirname, p));
+  const helper = toolPlatformValue(mod.helper);
+  if (process.resourcesPath && helper) out.push(path.join(process.resourcesPath, 'tools', mod.id, helper));
+  if (helper) out.push(path.join(__dirname, 'tools', mod.id, helper));
+  for (const p of (mod.helperPaths || [])) {
+    const resolved = toolPlatformValue(p);
+    if (resolved) out.push(path.resolve(__dirname, resolved));
+  }
   if (mod.id === 'coproducer') {
-    const exe = 'Co-Producer Bridge.exe';
+    const exe = process.platform === 'darwin'
+      ? path.join('Co-Producer Bridge.app', 'Contents', 'MacOS', 'Co-Producer Bridge')
+      : 'Co-Producer Bridge.exe';
     out.push(path.resolve(__dirname, '..', 'coproducer-bridge', 'build', 'CoProducerBridge_artefacts', 'Release', exe));
     out.push(path.resolve(path.dirname(process.execPath), '..', '..', '..', 'coproducer-bridge', 'build', 'CoProducerBridge_artefacts', 'Release', exe));
   }
@@ -952,10 +963,12 @@ ipcMain.handle('tools:start', async (event, { id } = {}) => {
   const st = toolState(id);
   if (st.running && st.child)
     return { ok: true, already: true, native: true, width: st.width || 0, height: st.height || 0, plugin: st.plugin || '' };
-  if (process.platform !== 'win32') return { ok: false, error: 'Embedded VST hosting is Windows-only.' };
+  if (process.platform !== 'win32' && process.platform !== 'darwin')
+    return { ok: false, error: 'Embedded VST hosting is Windows and macOS only.' };
   const helperPath = findToolHelper(mod);
   if (!helperPath) return { ok: false, error: 'Tool helper exe not found; build it or set the module helper path.' };
-  if (!mod.plugin || !fs.existsSync(mod.plugin)) return { ok: false, error: 'Plug-in not found: ' + (mod.plugin || '(not set)') };
+  const pluginPath = toolPlatformValue(mod.plugin);
+  if (!pluginPath || !fs.existsSync(pluginPath)) return { ok: false, error: 'Plug-in not found: ' + (pluginPath || '(not set)') };
   const win = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getAllWindows()[0];
   if (!win) return { ok: false, error: 'No Assistant window.' };
   let parentHwnd = 0n;
@@ -967,7 +980,7 @@ ipcMain.handle('tools:start', async (event, { id } = {}) => {
 
   let child;
   try {
-    child = spawn(helperPath, ['--embed', '--parent=' + parentHwnd.toString(), '--plugin=' + mod.plugin], {
+    child = spawn(helperPath, ['--embed', '--parent=' + parentHwnd.toString(), '--plugin=' + pluginPath], {
       cwd: path.dirname(helperPath), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
     });
   } catch (e) { return { ok: false, error: 'Could not start tool helper: ' + e.message }; }
@@ -1030,15 +1043,46 @@ ipcMain.handle('tools:focus', async (_event, { id, visible } = {}) => {
   if (st.child) writeToolMessage(id, { type: visible ? 'show' : 'hide' });
   return { ok: true };
 });
-ipcMain.on('tools:bounds', (_event, { id, x, y, w, h, vx, vy, vw, vh } = {}) => {
-  if (!id) return;
+function toolBoundsMessage(event, { id, x, y, w, h, vx, vy, vw, vh } = {}) {
   const nx = Math.round(x || 0), ny = Math.round(y || 0), nw = Math.round(w || 0), nh = Math.round(h || 0);
-  writeToolMessage(id, {
+  const frame = {
     type: 'bounds', x: nx, y: ny, w: nw, h: nh,
     vx: Math.round(vx == null ? nx : vx), vy: Math.round(vy == null ? ny : vy),
     vw: Math.round(vw == null ? nw : vw), vh: Math.round(vh == null ? nh : vh),
-  });
+  };
+  // The macOS host is a floating window rather than a child view, so it needs the content
+  // area's screen origin as well.
+  try {
+    const win = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getAllWindows()[0];
+    const cb = win.getContentBounds();
+    frame.sx = cb.x; frame.sy = cb.y;
+  } catch (e) {}
+  return frame;
+}
+ipcMain.on('tools:bounds', (event, frameIn = {}) => {
+  const { id } = frameIn;
+  if (!id) return;
+  const frame = toolBoundsMessage(event, frameIn);
+  toolState(id).lastFrame = frame;
+  writeToolMessage(id, frame);
 });
+ipcMain.on('tools:tempo', (_event, { id, bpm } = {}) => {
+  if (!id) return;
+  const value = Number(bpm);
+  if (!(value > 0)) return;
+  writeToolMessage(id, { type: 'tempo', bpm: value });
+});
+function refreshToolBounds() {
+  for (const [id, st] of TOOL_STATE) {
+    if (!st.child || !st.lastFrame || !st.owner || st.owner.isDestroyed()) continue;
+    const win = BrowserWindow.fromWebContents(st.owner);
+    if (!win) continue;
+    try {
+      const cb = win.getContentBounds();
+      writeToolMessage(id, { ...st.lastFrame, sx: cb.x, sy: cb.y });
+    } catch (e) {}
+  }
+}
 
 ipcMain.handle('chords', () =>
   JSON.parse(fs.readFileSync(path.join(__dirname, 'chords.json'), 'utf8')));
@@ -1412,6 +1456,8 @@ function createWindow() {
   });
   Menu.setApplicationMenu(buildAppMenu(win));
   win.on('closed', stopAllTools);
+  win.on('move', refreshToolBounds);
+  win.on('resize', refreshToolBounds);
 
   if (SHOT) {
     win.webContents.once('did-finish-load', () => {

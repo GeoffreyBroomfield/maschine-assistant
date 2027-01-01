@@ -5,12 +5,21 @@
       "name": "Co-Producer",
       "icon": "plug",
       "kind": "vst-host",
-      "platforms": ["win32"],
+      "platforms": ["win32", "darwin"],
       "description": "Output Co-Producer hosted inside Maschine Assistant. Drop audio here to upload it into the focused Maschine+ Sound.",
-      "plugin": "C:\\Program Files\\Common Files\\VST3\\Co-Producer.vst3",
-      "helper": "Co-Producer Bridge.exe",
+      "plugin": {
+        "win32": "C:\\Program Files\\Common Files\\VST3\\Co-Producer.vst3",
+        "darwin": "/Library/Audio/Plug-Ins/VST3/Co-Producer.vst3"
+      },
+      "helper": {
+        "win32": "Co-Producer Bridge.exe",
+        "darwin": "Co-Producer Bridge.app/Contents/MacOS/Co-Producer Bridge"
+      },
       "helperPaths": [
-        "../coproducer-bridge/build/CoProducerBridge_artefacts/Release/Co-Producer Bridge.exe"
+        {
+          "win32": "../coproducer-bridge/build/CoProducerBridge_artefacts/Release/Co-Producer Bridge.exe",
+          "darwin": "../coproducer-bridge/build/CoProducerBridge_artefacts/Release/Co-Producer Bridge.app/Contents/MacOS/Co-Producer Bridge"
+        }
       ]
     }
   ]

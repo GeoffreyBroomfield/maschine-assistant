@@ -5,7 +5,8 @@ A desktop companion for Native Instruments **Maschine+**. It talks to the unit's
 whole sample library, building kits and patterns without the rotary maze, and arranging scenes on
 a draggable timeline — with a one-click **Send to Maschine** back over USB.
 
-Electron (macOS; plus a Windows build target), ad-hoc signed, installed as `~/Applications/Maschine Assistant.app`. On Windows, `npm run dist:win` produces `dist/win-unpacked/Maschine Assistant.exe`.
+Electron for macOS and Windows. Releases carry `Maschine-Assistant-<version>-arm64.dmg` (macOS,
+ad-hoc signed) and `Maschine-Assistant-Setup-<version>.exe` (Windows, per-user NSIS installer).
 
 ![Kit workspace](app-theme.png)
 
@@ -36,7 +37,7 @@ The interface follows Maschine's flat dark surface language: orange accent, comp
 | **Synth** | Reads the focused sound's plug-in parameter pages (`get_parameters`) and writes knobs with `set_parameters`; segmented **Sound / Group / Master** level buttons and slot/page steppers; pattern **modulation** lane plus project **parameter snapshots** and perform/morph settings. Optional follow. |
 | **Editor** | Dedicated page-based plug-in editor: finds the focused sound's Snarl instance (falls back to the first plug-in slot), reads every parameter page, labels Snarl's pages Oscillator / Envelope & LFO / Preset & FX / Warp / Sub / Noise, and writes controls by stable `slot_id`. Follow polls the active editor. Generic plug-ins still render their pages. |
 | **Chain** | Sound, Group or Master plug-in chain: read slots, move, replace, add internal Maschine modules and installed VST/VST3 plug-ins, remove, and jump straight to a slot's parameters in Synth. |
-| **Co-Producer** | Tool module in the **Tools** workspace. Hosts Output Co-Producer VST3 inside the Assistant window (`Co-Producer Bridge.exe --embed`) and shows a shared drop zone that uploads audio to the focused Maschine+ Sound. Modules and the helper contract are documented in [docs/TOOLS.md](docs/TOOLS.md). |
+| **Co-Producer** | Tool module in the **Tools** workspace, Windows and macOS. Hosts Output Co-Producer VST3 (`Co-Producer Bridge --embed`; a child window on Windows, a borderless floating window over the page on macOS) and shows a shared drop zone that uploads audio to the focused Maschine+ Sound. A **Tempo** button feeds the Maschine+ project tempo (`get_project`) to the plug-in as its host tempo (VST3 process context), and the page sends it once automatically when the tool opens. On macOS the bridge is bundled from `../coproducer-bridge/build/CoProducerBridge_artefacts/Release/Co-Producer Bridge.app`. Modules and the helper contract are documented in [docs/TOOLS.md](docs/TOOLS.md). |
 | **Loops** | Local loop library over chosen folders (Co-Producer drops, detected Splice folders, favourites, added folders): recursive audio scan with WAV duration, BPM/key/type heuristic, search/filter, heuristic **Suggest** ranking, WebAudio audition, drag to a Kit pad, or upload and load into the focused sound. No cloud account or Splice/Co-Producer API is used. |
 | **Library** | NI products and install/update/uninstall tasks, Custom VSTs (list/rescan/enable), group clipboard/colour/import/delete, `.mxsnd` save, content paths with per-path rescan, library location issues and the browser preview-file probe. |
 | **System** | Audio and system settings (sample rate, buffer, Ableton Link, output mirroring, airplane mode), MIDI inputs/outputs, audio threads and the performance recorder. **Stop & save CSVs** writes the five recorder CSVs into `Documents/Maschine Assistant/Profiles`. |
@@ -73,6 +74,17 @@ meter from `get_performance` / `get_master_routing`.
 
 ## Install / run
 
+### Releases
+
+Download the installer for the platform from [Releases](../../releases) and install:
+
+- **macOS** — open the `.dmg` and drag **Maschine Assistant** onto Applications. The build is
+  ad-hoc signed and not notarized, so Gatekeeper will say it cannot verify the developer: use
+  right-click → Open the first time, or `xattr -dr com.apple.quarantine "/Applications/Maschine Assistant.app"`.
+- **Windows** — run `Maschine-Assistant-Setup-<version>.exe` (installs per-user, no admin). The
+  installer is not code-signed, so SmartScreen may say "Windows protected your PC": More info →
+  Run anyway.
+
 Requires **Rubber Band 4** for the Sample tab's Warp. The Windows build bundles the GPL Rubber Band 4 command-line executable in `tools/rubberband` and copies it to `resources/rubberband`; on macOS install it with `brew install rubberband`. Set `RUBBERBAND` to override the executable path.
 
 ```sh
@@ -99,6 +111,13 @@ python3 server.py --mcp http://192.168.99.1:3019/mcp
 
 ### Build
 
+The Co-Producer tool module needs the bridge built first, in the sibling `../coproducer-bridge`
+checkout ([GeoffreyBroomfield/coproducer-bridge](https://github.com/GeoffreyBroomfield/coproducer-bridge)),
+which is what the `extraResources` entries below copy from. Its README has the per-platform
+build commands.
+
+Local install on macOS (unpacked dir, ad-hoc signed):
+
 ```sh
 CSC_IDENTITY_AUTO_DISCOVERY=false env -u ELECTRON_RUN_AS_NODE npx electron-builder --mac dir
 codesign --force --deep --sign - "dist/mac-arm64/Maschine Assistant.app"
@@ -107,6 +126,16 @@ ditto "dist/mac-arm64/Maschine Assistant.app" "$HOME/Applications/Maschine Assis
 
 Codesign auto-discovery fails here (two Apple Development identities share a name); ad-hoc
 signing is enough for local use, so macOS may re-ask on first launch after a rebuild.
+
+Release artifacts:
+
+```sh
+npm run dist:dmg    # macOS dmg (arm64)            -> dist/Maschine-Assistant-<version>-arm64.dmg
+npm run dist:exe    # Windows NSIS installer (run it on Windows) -> dist/Maschine-Assistant-Setup-<version>.exe
+```
+
+The Windows installer is built on the Windows machine: electron-builder's NSIS target needs
+wine to build off-platform. Attach both files to the GitHub release for the tag.
 
 ## Repo layout
 
@@ -121,6 +150,10 @@ docs/          ARCHITECTURE, MCP, ARRANGER, SKIN, STEMS, PROJECT, SYNTH
 lab/tap/       pass-through VST3 audio tap over the USB Ethernet link (see lab/tap/README.md)
 tools/         drum_tags.py — conservative tag planner/applier run on the Maschine+ over SSH
 ```
+
+The Co-Producer bridge is a separate repository:
+[GeoffreyBroomfield/coproducer-bridge](https://github.com/GeoffreyBroomfield/coproducer-bridge)
+(JUCE 8.0.15, AGPLv3). Clone it beside this one as `../coproducer-bridge` to build the module.
 
 ## Safety
 
@@ -166,8 +199,8 @@ tools/         drum_tags.py — conservative tag planner/applier run on the Masc
 - No USB audio: the gadget exposes network + MIDI only. Samples get in by file (Send / drag) or
   line-in.
 - Real-time follow is visual only: MCP has ~20 ms control tick and is strictly sequential.
-- Windows: `npm run dist:win` produces `dist/win-unpacked`; built and launched on Windows.
-  Linux untested.
+- Windows: `npm run dist:win` produces `dist/win-unpacked`, `npm run dist:exe` the NSIS
+  installer; both are built on Windows. Linux untested.
 - Hardware screen/dialog MCP tools (`get_hardware_screenshot`, `get_open_dialog`,
   `press_dialog_button`) are still only reachable through the Tools tab.
 - No in-app settings dialog yet; endpoint via flag/env/selector and favourites in userData.

@@ -833,6 +833,7 @@
     <span class="pill" id="tp-status">idle</span>
     <button id="tp-start" class="pri" data-ico="play">Start</button>
     <button id="tp-stop" data-ico="stop" disabled>Stop</button>
+    <button id="tp-tempo" data-ico="refresh" title="Send the Maschine+ project tempo to the tool as its host tempo"><span id="tp-tempo-label">Tempo</span></button>
     <span class="muted" id="tp-msg"></span>
   </div>
   <div class="tool-layout">
@@ -2748,7 +2749,7 @@ setInterval(() => {
 }, 2000);
 
 /* ---------- assistant tool modules (manifest-driven) ---------- */
-const TM = { modules: [], active: null, states: {}, raf: 0 };
+const TM = { modules: [], active: null, states: {}, raf: 0, tempo: 0 };
 function toolModule(id) { return TM.modules.find(m => m.id === id) || null; }
 function toolState(id) {
   let s = TM.states[id];
@@ -2922,6 +2923,7 @@ function toolHandleEvent(msg) {
   if (evt.type === 'ready') {
     st.ready = true; st.running = true; st.error = ''; st.width = evt.width || 0; st.height = evt.height || 0;
     toolLog(id, (evt.plugin || 'Tool') + ' loaded' + (evt.audioError ? ' · audio warning: ' + evt.audioError : ''));
+    if (TM.tempo > 0 && window.maschine && window.maschine.toolTempo) window.maschine.toolTempo(id, TM.tempo);
     if (TM.active === id) {
       say('tp-status', 'running'); say('tp-msg', evt.plugin || '');
       toolSetNativeSize(st); toolSetPlaceholder(''); toolShowActive(); toolUpdateButtons();
@@ -2961,6 +2963,7 @@ async function toolOpen(id) {
   toolSetNativeSize(st.ready ? st : null);
   toolUpdateButtons();
   if (mod.kind === 'vst-host') {
+    toolSyncTempo(id);
     say('tp-status', st.running ? (st.ready ? 'running' : 'starting…') : 'idle');
     if (!(window.maschine && window.maschine.toolStart)) {
       say('tp-status', 'desktop only');
@@ -3011,8 +3014,21 @@ function toolDropBind() {
     }
   });
 }
+async function toolSyncTempo(id) {
+  if (!id || !window.maschine || !window.maschine.toolTempo) return;
+  try {
+    const p = await call('get_project', {});
+    const bpm = Number(p && p.tempo);
+    if (!(bpm > 0)) return;
+    TM.tempo = bpm;
+    say('tp-tempo-label', 'Tempo ' + bpm.toFixed(1));
+    window.maschine.toolTempo(id, bpm);
+    toolLog(id, 'Host tempo ' + bpm.toFixed(2) + ' BPM from the Maschine+ project');
+  } catch (e) {}
+}
 if ($('tp-start')) $('tp-start').onclick = () => TM.active && toolStart(TM.active);
 if ($('tp-stop')) $('tp-stop').onclick = () => TM.active && toolStop(TM.active);
+if ($('tp-tempo')) $('tp-tempo').onclick = () => TM.active && toolSyncTempo(TM.active);
 if ($('tp-clear-log')) $('tp-clear-log').onclick = () => { if (TM.active) { toolState(TM.active).log = []; say('tp-log', ''); } };
 toolDropBind();
 if (window.maschine && window.maschine.onToolEvent) window.maschine.onToolEvent(toolHandleEvent);

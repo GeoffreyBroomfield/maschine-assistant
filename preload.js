@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('maschine', {
   toolStop: (id) => ipcRenderer.invoke('tools:stop', { id }),
   toolFocus: (id, visible) => ipcRenderer.invoke('tools:focus', { id, visible }),
   toolBounds: (id, frame) => ipcRenderer.send('tools:bounds', { id, ...(frame || {}) }),
+  toolTempo: (id, bpm) => ipcRenderer.send('tools:tempo', { id, bpm }),
   onToolEvent: (cb) => { ipcRenderer.on('tools:event', (_, msg) => cb(msg)); },
   createSnapshot: (cfg) => ipcRenderer.invoke('snapshots:create', cfg),
   listSnapshots: () => ipcRenderer.invoke('snapshots:list'),
