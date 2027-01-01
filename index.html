@@ -6477,19 +6477,23 @@ async function boot() {
   let savedDebug = false;
   try { savedDebug = localStorage.getItem('maschine.debug') === '1'; } catch (e) {}
   setDebug(savedDebug || tabParam === 'tools');
-  if (!demoMode) await health(); else health();
+  if (demoMode) {
+    await health();
+    await loadRollGroups().catch(() => {});   // demo wins when a unit answers the live loaders
+    initScaleUI(); initMIDI();
+    activateTab('roll');
+    loadDemo();
+    return;
+  }
+  await health();
   telemetryStart(); loadRollGroups(); loadTools(); initScaleUI(); initMIDI(); mProducts();
   setTimeout(resizeCanvases, 50);
   if (tabParam) { activateTab(tabParam); }
-  else if (!demoMode) {
+  else {
     let savedTab = null;
     try { savedTab = localStorage.getItem('maschine.tab'); } catch (e) {}
     if (savedTab === 'coproducer') savedTab = 'tool:coproducer';
     if (savedTab && (debugEnabled() || savedTab !== 'tools') && document.querySelector(`#sidebar button[data-tab="${savedTab}"]`)) activateTab(savedTab);
-  }
-  if (demoMode) {
-    activateTab('roll');
-    loadDemo();
   }
 }
 $('midi-reload').onclick = initMIDI;
