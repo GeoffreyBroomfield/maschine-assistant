@@ -1,14 +1,45 @@
 # Maschine Assistant
 
-A desktop companion for Native Instruments **Maschine+**. It talks to the unit's MCP server
-(`http://<unit>:3019/mcp`) and gives you the things the box's own UI makes slow: browsing the
-whole sample library, building kits and patterns without the rotary maze, and arranging scenes on
-a draggable timeline — with a one-click **Send to Maschine** back over USB.
+A desktop companion for the Native Instruments **Maschine+**.
+
+The Maschine+ is a standalone groovebox — two small displays, a row of knobs, a 4×4 pad grid —
+running a Linux build of Maschine that also serves an **MCP server** on its USB network (port
+3019). This app drives that server from macOS or Windows and does the things the box's own UI
+makes slow: browsing the whole sample library, auditioning loops, building a 16-pad kit, drawing
+notes in a piano roll, arranging scenes on a timeline, editing plug-in parameter pages — and
+pushing the result back to the unit with one click of **Send to Maschine** over the USB cable.
 
 Electron for macOS and Windows. Releases carry `Maschine-Assistant-<version>-arm64.dmg` (macOS,
-ad-hoc signed) and `Maschine-Assistant-Setup-<version>.exe` (Windows, per-user NSIS installer).
+ad-hoc signed) and `Maschine-Assistant-Setup-<version>.exe` (Windows, per-user NSIS installer);
+the [Releases](../../releases) page has the downloads.
 
-![Kit workspace](app-theme.png)
+![Kit workspace: the Maschine+ sample browser, 16-pad grid and pad settings](app-theme.png)
+
+## How it works
+
+Two channels reach the unit:
+
+- **MCP over HTTP** — `http://<unit>:3019/mcp` (`192.168.99.1` USB ECM on macOS, `192.168.199.1`
+  USB RNDIS on Windows, `maschine-plus.local` over Wi-Fi). Every read and edit — project, groups,
+  sounds, patterns, notes, plug-in parameters, transport — is a tool call on that server. The
+  unit refuses concurrent requests, so `main.js` serialises every call through one queue.
+- **SSH** — sample uploads, stem bounces, project snapshots and the drum-library tags move files
+  with `ssh`/`scp`, after a one-time `ssh-copy-id root@<unit>`.
+
+There is no account and no cloud service: everything this app sends goes to the unit over the USB
+or Wi-Fi link. (The Co-Producer plug-in itself is a separate application and talks to Output's
+service on its own; the bridge around it does not.)
+
+`main.js` is the Electron main process: MCP client, queue, IPC, SSH helpers, file dialogs, the
+window, and the `--screenshot` mode. `preload.js` exposes a small `window.maschine` API through
+`contextBridge`; `index.html` is the whole interface — no framework, no build step. `server.py` is
+a stdlib browser fallback for development. [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) has the
+process model and the full IPC surface.
+
+The **Co-Producer** page is an optional tool module. Its editor is hosted by a separate small
+application, [coproducer-bridge](https://github.com/GeoffreyBroomfield/coproducer-bridge), which
+also carries the plugin host and the host tempo. Everything else — every other tab, the drop
+zone's upload path, Send to Maschine — is in this repository.
 
 ## Workspaces
 
@@ -45,12 +76,27 @@ The interface follows Maschine's flat dark surface language: orange accent, comp
 | **Tags** | Conservative drum-library tagging over SSH: scans `User Content/drums`, proposes only clear folder/filename tags, exports the unmatched review list, and writes to the library DB after backing it up and restarting Maschine. See [docs/TAGS.md](docs/TAGS.md). |
 | **MCP Console** | Every MCP tool with its input schema and a raw JSON call box. The escape hatch; visible only when **debug** is on. |
 
-![Arranger](arranger-demo.png)
-![Stems panel](docs/stems-panel.png)
-![Project snapshots](docs/project-tab.png)
-![Synth modulation](docs/synth-mod.png)
-![Piano Roll](roll-demo.png)
-![Sample editor](docs/sample-tab.png)
+## Screenshots
+
+Kit is the image at the top. The rest, from the current build:
+
+Piano Roll with the built-in demo pattern (the **Demo** button loads it without touching the unit):
+
+![Piano Roll with the demo pattern](roll-demo.png)
+
+Tools → Co-Producer: Output's plug-in editor hosted inside the Assistant, with the Maschine+
+project tempo handed to it as host tempo:
+
+![Co-Producer tool module](docs/coproducer.png)
+
+Local loop library and the Library page (NI products, custom VSTs, content paths):
+
+![Local loop library](docs/loops.png)
+
+![Library](docs/library.png)
+
+Conservative drum-library tagging:
+
 ![Drum tags](docs/tags-tab.png)
 
 The footer of every tab shows engine state, CPU load, audio-overload count and the master peak
